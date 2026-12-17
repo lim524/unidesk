@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { AuthProvider } from "@/core/auth/AuthProvider";
 import { buildAccentBootstrapScript } from "@/core/theme/accent-presets";
 import "./globals.css";
 
@@ -29,7 +30,7 @@ export default function RootLayout({
         />
       </head>
       <body className="min-h-screen bg-white text-black antialiased selection:bg-accent selection:text-accent-fg">
-        {children}
+        <AuthProvider>{children}</AuthProvider>
       </body>
     </html>
   );

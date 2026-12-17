@@ -1,7 +1,8 @@
 "use client";
+/* eslint-disable @next/next/no-img-element */
 
-import { useState } from "react";
-import { Check, Copy, LockKeyhole, LogOut, RefreshCw, RotateCcw } from "lucide-react";
+import { useEffect, useState } from "react";
+import { Camera, Check, Copy, LockKeyhole, LogOut, RefreshCw, RotateCcw } from "lucide-react";
 import { useAuth } from "@/core/auth/AuthProvider";
 import { authFetch } from "@/core/auth/auth-fetch";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
@@ -14,11 +15,63 @@ import {
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
 
 export default function SettingsPage() {
-  const { authMode, user, workspace, serverPoints, signOut } = useAuth();
+  const { authMode, user, profile, workspace, serverPoints, updateProfile, signOut } = useAuth();
   const { state, updateSettingsDirect, resetDemoData } = useUnidesk();
   const [bridgeStatusMsg, setBridgeStatusMsg] = useState("");
   const [checkingBridge, setCheckingBridge] = useState(false);
   const [copiedToken, setCopiedToken] = useState(false);
+  const [profileName, setProfileName] = useState(profile?.displayName || "");
+  const [savingProfile, setSavingProfile] = useState(false);
+  const [profileMsg, setProfileMsg] = useState("");
+
+  useEffect(() => {
+    if (profile?.displayName) {
+      setProfileName(profile.displayName);
+    }
+  }, [profile?.displayName]);
+
+  async function handleSaveProfile(e: React.FormEvent) {
+    e.preventDefault();
+    if (!profileName.trim()) return;
+    setSavingProfile(true);
+    setProfileMsg("");
+    const err = await updateProfile({ fullName: profileName });
+    setSavingProfile(false);
+    setProfileMsg(err ? `저장 실패: ${err}` : "프로필 이름이 저장되었습니다.");
+  }
+
+  async function handleAvatarUpload(file: File) {
+    if (!["image/jpeg", "image/png", "image/webp"].includes(file.type)) {
+      setProfileMsg("JPG, PNG, WebP 이미지만 업로드할 수 있습니다.");
+      return;
+    }
+    if (file.size > 3 * 1024 * 1024) {
+      setProfileMsg("프로필 사진은 3MB 이하로 선택해 주세요.");
+      return;
+    }
+    setSavingProfile(true);
+    setProfileMsg("");
+    try {
+      const bitmap = await createImageBitmap(file);
+      const size = 160;
+      const canvas = document.createElement("canvas");
+      canvas.width = size;
+      canvas.height = size;
+      const ctx = canvas.getContext("2d")!;
+      const side = Math.min(bitmap.width, bitmap.height);
+      const sx = Math.floor((bitmap.width - side) / 2);
+      const sy = Math.floor((bitmap.height - side) / 2);
+      ctx.drawImage(bitmap, sx, sy, side, side, 0, 0, size, size);
+      bitmap.close();
+      const dataUrl = canvas.toDataURL("image/jpeg", 0.82);
+      const err = await updateProfile({ avatarUrl: dataUrl });
+      setProfileMsg(err ? `사진 저장 실패: ${err}` : "프로필 사진이 업데이트되었습니다.");
+    } catch {
+      setProfileMsg("이미지를 처리하지 못했습니다.");
+    } finally {
+      setSavingProfile(false);
+    }
+  }
 
   const activeAccentId = state.settings.accentColorId ?? DEFAULT_ACCENT_ID;
 
@@ -67,39 +120,102 @@ export default function SettingsPage() {
         </h1>
       </div>
 
-      {/* 00 Account & API Security Status */}
+      {/* 00 Account, Profile & Security */}
       <section className="grid gap-6 border-b border-[#E8E8E8] pb-8 lg:grid-cols-12">
         <div className="lg:col-span-4">
-          <div className="font-mono-tabular text-[11px] font-semibold text-black">00 — ACCOUNT &amp; SECURITY</div>
-          <p className="mt-1 text-xs text-[#757575]">서버 JWT 인증, 분당 Rate Limit, 학원 AI 포인트 보호 상태</p>
+          <div className="font-mono-tabular text-[11px] font-semibold text-black">00 — PROFILE &amp; SECURITY</div>
+          <p className="mt-1 text-xs text-[#757575]">로그인 계정 프로필, 서버 JWT 인증 및 AI 포인트 보호 상태</p>
         </div>
-        <div className="lg:col-span-8">
-          <div className="flex flex-wrap items-center justify-between gap-4 border border-[#E8E8E8] bg-[#FAFAFA] px-4 py-3.5 text-xs">
-            <div className="space-y-1">
-              <div className="flex items-center gap-2 font-mono-tabular text-[10px]">
-                <LockKeyhole size={12} className="text-accent" />
-                <span className="font-semibold text-black">
-                  {authMode === "supabase" ? "SUPABASE AUTH + SERVER GUARD ACTIVE" : "LOCAL DEV MODE (SUPABASE 미설정)"}
+        <div className="space-y-4 lg:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-4 border border-[#E8E8E8] bg-[#FAFAFA] p-4 text-xs">
+            <div className="flex items-center gap-3.5">
+              {profile?.avatarUrl ? (
+                <img
+                  src={profile.avatarUrl}
+                  alt={profile.displayName}
+                  referrerPolicy="no-referrer"
+                  className="h-12 w-12 border border-[#D1D1D1] object-cover"
+                />
+              ) : (
+                <span className="inline-flex h-12 w-12 items-center justify-center bg-accent font-mono-tabular text-base font-bold text-accent-fg">
+                  {(profile?.initial || state.settings.directorName.slice(0, 1) || "U").toUpperCase()}
                 </span>
+              )}
+              <div className="space-y-0.5">
+                <div className="text-sm font-semibold text-black">
+                  {profile?.displayName || state.settings.directorName}
+                </div>
+                <div className="font-mono-tabular text-[11px] text-[#757575]">
+                  {user?.email || "로컬 개발 모드 (Supabase 미설정)"}
+                </div>
+                <div className="flex flex-wrap items-center gap-2 pt-0.5 font-mono-tabular text-[10px] text-[#A9A9A9]">
+                  <span className="inline-flex items-center gap-1 text-black">
+                    <LockKeyhole size={11} className="text-accent" />
+                    {authMode === "supabase" ? "JWT GUARD ACTIVE" : "LOCAL DEV"}
+                  </span>
+                  {workspace && <span>· {workspace.name} ({workspace.role})</span>}
+                  <span>
+                    · 잔액 {(serverPoints?.balance ?? state.settings.aiPointsBalance).toLocaleString()}P
+                  </span>
+                </div>
               </div>
-              <p className="text-[11px] text-[#757575]">
-                {authMode === "supabase" && user
-                  ? `${user.email} · ${workspace ? `${workspace.name} (${workspace.role})` : "인증됨"} · 서버 잔액 ${(
-                      serverPoints?.balance ?? state.settings.aiPointsBalance
-                    ).toLocaleString()}P`
-                  : "로컬 개발 환경에서는 IP별 Rate Limit만 동작합니다. 배포 환경에서는 NEXT_PUBLIC_SUPABASE_URL/ANON_KEY가 필수입니다."}
-              </p>
             </div>
+
             {authMode === "supabase" && user && (
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                className="inline-flex items-center gap-1.5 border border-black bg-white px-3 py-1.5 font-mono-tabular text-[10px] text-black transition-colors hover:bg-black hover:text-white"
-              >
-                <LogOut size={11} /> 로그아웃
-              </button>
+              <div className="flex items-center gap-2">
+                <label className="inline-flex cursor-pointer items-center gap-1.5 border border-[#D1D1D1] bg-white px-3 py-1.5 font-mono-tabular text-[10px] text-black transition-colors hover:border-black">
+                  <Camera size={11} /> 사진 변경
+                  <input
+                    type="file"
+                    accept="image/png,image/jpeg,image/webp"
+                    className="hidden"
+                    disabled={savingProfile}
+                    onChange={e => {
+                      const f = e.target.files?.[0];
+                      e.target.value = "";
+                      if (f) void handleAvatarUpload(f);
+                    }}
+                  />
+                </label>
+                <button
+                  type="button"
+                  onClick={() => void signOut()}
+                  className="inline-flex items-center gap-1.5 border border-black bg-white px-3 py-1.5 font-mono-tabular text-[10px] text-black transition-colors hover:bg-black hover:text-white"
+                >
+                  <LogOut size={11} /> 로그아웃
+                </button>
+              </div>
             )}
           </div>
+
+          {authMode === "supabase" && user && (
+            <form onSubmit={e => void handleSaveProfile(e)} className="flex flex-wrap items-end gap-3">
+              <div className="min-w-[200px] flex-1">
+                <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">DISPLAY NAME</label>
+                <input
+                  type="text"
+                  value={profileName}
+                  onChange={e => setProfileName(e.target.value)}
+                  maxLength={40}
+                  placeholder="표시 이름 입력"
+                  className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1.5 text-xs font-medium text-black focus:border-black focus:outline-none"
+                />
+              </div>
+              <button
+                type="submit"
+                disabled={savingProfile || !profileName.trim()}
+                className="bg-black px-4 py-1.5 font-mono-tabular text-[10px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-40"
+              >
+                {savingProfile ? "SAVING…" : "프로필 저장"}
+              </button>
+            </form>
+          )}
+
+          {profileMsg && (
+            <div className="border-l-2 border-accent bg-[#FAFAFA] px-3 py-2 text-xs text-black">
+              {profileMsg}
+            </div>
+          )}
         </div>
       </section>
 

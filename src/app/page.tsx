@@ -5,6 +5,7 @@ import Link from "next/link";
 import { motion } from "framer-motion";
 import { ArrowDown, ArrowUpRight } from "lucide-react";
 import { UnideskLogo } from "@/components/brand/UnideskLogo";
+import { UserProfileMenu } from "@/components/auth/UserProfileMenu";
 import { LiveKstClock, RollLink } from "@/components/motion/MathiPrimitives";
 import { StageScrollShowcase } from "@/components/landing/StageScrollShowcase";
 
@@ -126,12 +127,14 @@ export default function LandingPage() {
             <UnideskLogo size="sm" showTagline />
           </Link>
 
-          <nav className="flex items-center gap-5 sm:gap-7">
+          <nav className="flex items-center gap-4 sm:gap-6">
             <RollLink href="/desk" label="Desk" />
             <RollLink href="/students" label="Students" />
             <RollLink href="/studio" label="Studio" />
             <RollLink href="/problems" label="Problems" />
-            <RollLink href="/settings" label="Settings" className="hidden sm:inline-block" />
+            <RollLink href="/settings" label="Settings" className="hidden md:inline-block" />
+            <span className="hidden h-3 w-px bg-[#E8E8E8] sm:inline-block" />
+            <UserProfileMenu showWorkspaceLink />
           </nav>
         </div>
       </header>

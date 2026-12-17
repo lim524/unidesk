@@ -4,10 +4,10 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { LogOut } from "lucide-react";
 import { UnideskLogo } from "@/components/brand/UnideskLogo";
+import { UserProfileMenu } from "@/components/auth/UserProfileMenu";
 import { LiveKstClock, RollLink } from "@/components/motion/MathiPrimitives";
-import { AuthProvider, useAuth } from "@/core/auth/AuthProvider";
+import { WorkspaceAuthGate, useAuth } from "@/core/auth/AuthProvider";
 import { UnideskStoreProvider, useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { GlobalCopilotSidebar } from "@/components/copilot/GlobalCopilotSidebar";
 
@@ -21,7 +21,7 @@ const NAV_ITEMS = [
 
 function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
-  const { authMode, user, workspace, serverPoints, signOut } = useAuth();
+  const { workspace, serverPoints } = useAuth();
   const { state, copilotOpen, setCopilotOpen, setUiContext } = useUnidesk();
 
   useEffect(() => {
@@ -63,8 +63,8 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
           </nav>
         </div>
 
-        {/* Right Telemetry & Copilot Toggle */}
-        <div className="flex items-center gap-4 text-[11px]">
+        {/* Right Telemetry, Profile & Copilot Toggle */}
+        <div className="flex items-center gap-3 text-[11px] sm:gap-4">
           <div className="hidden items-center gap-3 xl:flex">
             <span className="text-[#757575]">{workspace?.name || state.settings.academyName}</span>
             <LiveKstClock />
@@ -76,16 +76,6 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
               />
               {(serverPoints?.balance ?? state.settings.aiPointsBalance).toLocaleString()}P
             </span>
-            {authMode === "supabase" && user && (
-              <button
-                type="button"
-                onClick={() => void signOut()}
-                title={`${user.email ?? "계정"} 로그아웃`}
-                className="inline-flex items-center gap-1 border-l border-[#E8E8E8] pl-3 font-mono-tabular text-[10px] text-[#757575] transition-colors hover:text-black"
-              >
-                <LogOut size={11} /> OUT
-              </button>
-            )}
           </div>
 
           {pendingApprovals > 0 && (
@@ -97,6 +87,8 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
               APPROVAL ({pendingApprovals})
             </button>
           )}
+
+          <UserProfileMenu localFallbackName={state.settings.directorName} />
 
           <button
             type="button"
@@ -134,10 +126,10 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
 
 export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   return (
-    <AuthProvider>
+    <WorkspaceAuthGate>
       <UnideskStoreProvider>
         <WorkspaceShellInner>{children}</WorkspaceShellInner>
       </UnideskStoreProvider>
-    </AuthProvider>
+    </WorkspaceAuthGate>
   );
 }
