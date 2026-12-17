@@ -21,8 +21,9 @@ import type {
   WorkspaceMemo,
 } from "../types";
 
-const LEGACY_STORAGE_KEY = "unidesk:v2.4:state";
-const STORAGE_KEY = "unidesk:v2.5:state";
+const LEGACY_STORAGE_KEYS = ["unidesk:v2.5:state", "unidesk:v2.4:state"];
+const SEED_CLASS_IDS = new Set(["cls-1", "cls-2", "cls-3"]);
+const STORAGE_KEY = "unidesk:v2.6:state";
 
 export interface UiCopilotContext {
   route: string;
@@ -590,20 +591,38 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
           });
         }
       } else {
-        // Migrate saved academy settings from legacy cache without carrying over old demo students
-        const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
-        if (legacyRaw) {
+        // Migrate saved settings, memos, and user-added data from legacy cache without carrying over untouched demo classes
+        for (const legacyKey of LEGACY_STORAGE_KEYS) {
+          const legacyRaw = localStorage.getItem(legacyKey);
+          if (!legacyRaw) continue;
           const legacy = JSON.parse(legacyRaw) as Partial<UnideskState>;
-          if (legacy?.settings) {
-            setState(prev => ({
-              ...prev,
-              settings: {
-                ...prev.settings,
-                ...legacy.settings,
-                accentColorId: legacy.settings?.accentColorId ?? DEFAULT_ACCENT_ID,
-              },
-            }));
-          }
+          const hasUserStudents =
+            legacyKey === "unidesk:v2.5:state" &&
+            Array.isArray(legacy.students) &&
+            legacy.students.length > 0;
+          const preservedClasses = Array.isArray(legacy.classes)
+            ? hasUserStudents
+              ? legacy.classes
+              : legacy.classes.filter(c => !SEED_CLASS_IDS.has(c.id))
+            : [];
+
+          setState(prev => ({
+            ...prev,
+            classes: preservedClasses,
+            students: hasUserStudents && Array.isArray(legacy.students) ? legacy.students : [],
+            dailyRecords:
+              hasUserStudents && Array.isArray(legacy.dailyRecords) ? legacy.dailyRecords : [],
+            kakaoJobs: hasUserStudents && Array.isArray(legacy.kakaoJobs) ? legacy.kakaoJobs : [],
+            memos: Array.isArray(legacy.memos) ? legacy.memos : prev.memos,
+            settings: legacy?.settings
+              ? {
+                  ...prev.settings,
+                  ...legacy.settings,
+                  accentColorId: legacy.settings.accentColorId ?? DEFAULT_ACCENT_ID,
+                }
+              : prev.settings,
+          }));
+          break;
         }
       }
     } catch {
@@ -852,10 +871,32 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
   }, []);
 
   const addStudentDirect = useCallback((student: Omit<StudentRecord, "id">) => {
-    setState(prev => ({
-      ...prev,
-      students: [...prev.students, { ...student, id: `stu-${crypto.randomUUID().slice(0, 8)}` }],
-    }));
+    setState(prev => {
+      let nextClasses = prev.classes;
+      let resolvedClassId = student.classId;
+      if (!resolvedClassId || !prev.classes.some(c => c.id === resolvedClassId)) {
+        if (prev.classes.length > 0) {
+          resolvedClassId = prev.classes[0].id;
+        } else {
+          const fallbackClass = {
+            id: `cls-${crypto.randomUUID().slice(0, 8)}`,
+            name: "기본 반",
+            scheduleDays: [1, 3, 5],
+            notes: "직접 등록",
+          };
+          nextClasses = [fallbackClass];
+          resolvedClassId = fallbackClass.id;
+        }
+      }
+      return {
+        ...prev,
+        classes: nextClasses,
+        students: [
+          ...prev.students,
+          { ...student, classId: resolvedClassId, id: `stu-${crypto.randomUUID().slice(0, 8)}` },
+        ],
+      };
+    });
   }, []);
 
   const addClassDirect = useCallback((name: string, scheduleDays = [1, 3, 5]) => {

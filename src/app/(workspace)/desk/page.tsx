@@ -434,32 +434,40 @@ export default function TodayDeskPage() {
                 전체 시트 →
               </Link>
             </div>
-            <div className="mathi-index-list">
-              {todayClasses.map((cls, idx) => {
-                const stus = state.students.filter(s => s.classId === cls.id);
-                const checkedCount = stus.filter(s => Boolean(recordByStudent.get(s.id)?.attendance)).length;
-                return (
-                  <Link
-                    key={cls.id}
-                    href="/students"
-                    className="mathi-index-row flex items-center justify-between border-b border-[#E8E8E8] py-3.5 text-xs"
-                  >
-                    <div className="flex items-baseline gap-3">
-                      <span className="font-mono-tabular text-[11px] text-[#A9A9A9]">
-                        0{idx + 1}
-                      </span>
-                      <div>
-                        <div className="font-medium text-black">{cls.name}</div>
-                        <div className="text-[11px] text-[#757575]">{cls.notes}</div>
+            {todayClasses.length === 0 ? (
+              <p className="py-5 text-xs text-[#757575]">
+                {state.classes.length === 0
+                  ? "등록된 반이 없습니다. 학생 시트나 AI 코파일럿으로 반·학생을 등록해 보세요."
+                  : "오늘 예정된 정규 수업 반이 없습니다."}
+              </p>
+            ) : (
+              <div className="mathi-index-list">
+                {todayClasses.map((cls, idx) => {
+                  const stus = state.students.filter(s => s.classId === cls.id);
+                  const checkedCount = stus.filter(s => Boolean(recordByStudent.get(s.id)?.attendance)).length;
+                  return (
+                    <Link
+                      key={cls.id}
+                      href="/students"
+                      className="mathi-index-row flex items-center justify-between border-b border-[#E8E8E8] py-3.5 text-xs"
+                    >
+                      <div className="flex items-baseline gap-3">
+                        <span className="font-mono-tabular text-[11px] text-[#A9A9A9]">
+                          0{idx + 1}
+                        </span>
+                        <div>
+                          <div className="font-medium text-black">{cls.name}</div>
+                          <div className="text-[11px] text-[#757575]">{cls.notes}</div>
+                        </div>
                       </div>
-                    </div>
-                    <span className="font-mono-tabular text-[11px] text-black">
-                      {checkedCount}/{stus.length}
-                    </span>
-                  </Link>
-                );
-              })}
-            </div>
+                      <span className="font-mono-tabular text-[11px] text-black">
+                        {checkedCount}/{stus.length}
+                      </span>
+                    </Link>
+                  );
+                })}
+              </div>
+            )}
           </div>
 
           {/* Compact Live Calendar Memo Strip (AI-Synced) */}

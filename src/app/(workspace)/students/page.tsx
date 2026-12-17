@@ -102,7 +102,7 @@ export default function UnifiedStudentsPage() {
     e.preventDefault();
     if (!newStuName.trim()) return;
     addStudentDirect({
-      classId: newStuClassId || state.classes[0]?.id || "cls-1",
+      classId: newStuClassId || state.classes[0]?.id || "",
       name: newStuName.trim(),
       grade: newStuGrade,
       schoolName: newStuSchool.trim(),
@@ -175,15 +175,19 @@ export default function UnifiedStudentsPage() {
             ) : (
               <form onSubmit={handleAddStudent} className="grid gap-4 sm:grid-cols-5">
                 <select
-                  value={newStuClassId || state.classes[0]?.id}
+                  value={newStuClassId || state.classes[0]?.id || ""}
                   onChange={e => setNewStuClassId(e.target.value)}
                   className="border-b border-[#D1D1D1] bg-transparent py-1.5 text-xs focus:border-black focus:outline-none"
                 >
-                  {state.classes.map(c => (
-                    <option key={c.id} value={c.id}>
-                      {c.name}
-                    </option>
-                  ))}
+                  {state.classes.length === 0 ? (
+                    <option value="">기본 반 (자동 생성)</option>
+                  ) : (
+                    state.classes.map(c => (
+                      <option key={c.id} value={c.id}>
+                        {c.name}
+                      </option>
+                    ))
+                  )}
                 </select>
                 <input
                   type="text"

@@ -16,38 +16,10 @@ export function todayIso(): string {
   return dayjs().format("YYYY-MM-DD");
 }
 
-function dayOfWeek1to7(): number {
-  const d = dayjs().day();
-  return d === 0 ? 7 : d;
-}
-
 export function createInitialSeedState(): UnideskState {
   const today = todayIso();
-  const todayDow = dayOfWeek1to7();
 
-  const classes: AcademyClass[] = [
-    {
-      id: "cls-1",
-      name: "고1 심화 A반",
-      scheduleDays: Array.from(new Set([1, 3, 5, todayDow])),
-      notes: "공통수학1 심화 + 주간 테스트 매주 금요일",
-      defaultTemplateId: "tpl-daily-report",
-    },
-    {
-      id: "cls-2",
-      name: "고2 수1·수2 내신반",
-      scheduleDays: Array.from(new Set([2, 4, 6, todayDow])),
-      notes: "중간고사 대비 기출 변형 집중",
-      defaultTemplateId: "tpl-daily-report",
-    },
-    {
-      id: "cls-3",
-      name: "고3 수능 미적분반",
-      scheduleDays: [1, 3, 5],
-      notes: "평가원 4점 준킬러·킬러 집중 트레이닝",
-      defaultTemplateId: "tpl-exam-analysis",
-    },
-  ];
+  const classes: AcademyClass[] = [];
 
   const students: StudentRecord[] = [];
 
