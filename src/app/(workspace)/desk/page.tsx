@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import dayjs from "dayjs";
 import "dayjs/locale/ko";
-import { ArrowUpRight, Check, Plus, Undo2 } from "lucide-react";
+import { ArrowUpRight, Calendar, Check, Pin, Plus, Undo2 } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { todayIso } from "@/core/data/seed-data";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
@@ -53,6 +53,83 @@ export default function TodayDeskPage() {
     return r && r.totalWrong > 0 && !r.wrongCompleted;
   });
   const pendingKakao = state.kakaoJobs.filter(j => j.status === "draft" || j.status === "approved");
+
+  // Live automatic briefing synthesized from today's classes, records, and calendar memos
+  const briefing = useMemo(() => {
+    const allMemos = state.memos || [];
+    const getDate = (m: (typeof allMemos)[number]) =>
+      m.dueDate && /^\d{4}-\d{2}-\d{2}$/.test(m.dueDate)
+        ? m.dueDate
+        : m.createdAt.slice(0, 10);
+
+    const openMemos = allMemos.filter(m => !m.done);
+    const overdueMemos = openMemos
+      .filter(m => getDate(m) < today)
+      .sort((a, b) => getDate(a).localeCompare(getDate(b)));
+    const todayMemos = openMemos
+      .filter(m => getDate(m) === today)
+      .sort((a, b) => Number(b.pinned) - Number(a.pinned));
+    const pinnedUpcoming = openMemos
+      .filter(m => m.pinned && getDate(m) > today)
+      .sort((a, b) => getDate(a).localeCompare(getDate(b)));
+    const weekEnd = dayjs(today).add(7, "day").format("YYYY-MM-DD");
+    const upcomingMemos = openMemos
+      .filter(m => !m.pinned && getDate(m) > today && getDate(m) <= weekEnd)
+      .sort((a, b) => getDate(a).localeCompare(getDate(b)));
+
+    const priorityMemos = [
+      ...overdueMemos.map(m => ({ memo: m, tag: "지연", date: getDate(m), urgent: true })),
+      ...todayMemos.map(m => ({ memo: m, tag: "오늘", date: getDate(m), urgent: true })),
+      ...pinnedUpcoming.map(m => ({ memo: m, tag: "고정", date: getDate(m), urgent: false })),
+      ...upcomingMemos.map(m => {
+        const diff = dayjs(getDate(m)).diff(dayjs(today), "day");
+        return { memo: m, tag: `D-${diff}`, date: getDate(m), urgent: false };
+      }),
+    ];
+
+    const summaryParts: string[] = [];
+    if (state.classes.length === 0 || state.students.length === 0) {
+      summaryParts.push("아직 등록된 반·학생이 없습니다. 우측 AI 코파일럿에 명단 파일(엑셀·한글·PDF·사진)을 올려 시작하세요.");
+    } else {
+      if (todayClasses.length > 0) {
+        summaryParts.push(
+          `오늘 예정 수업은 ${todayClasses.map(c => c.name).join(", ")} (총 ${todayStudents.length}명)입니다.`
+        );
+      } else {
+        summaryParts.push("오늘 예정된 정규 수업은 없습니다.");
+      }
+      if (missingRecords.length > 0) {
+        summaryParts.push(`출결·기록 미입력 ${missingRecords.length}명`);
+      }
+      if (unfinishedWrongStudents.length > 0) {
+        summaryParts.push(`오답 클리닉 필요 ${unfinishedWrongStudents.length}명`);
+      }
+      if (pendingKakao.length > 0) {
+        summaryParts.push(`카톡 발송 대기 ${pendingKakao.length}건`);
+      }
+    }
+
+    return {
+      headline: summaryParts.join(" · "),
+      overdueCount: overdueMemos.length,
+      todayCount: todayMemos.length,
+      upcomingCount: pinnedUpcoming.length + upcomingMemos.length,
+      priorityMemos: priorityMemos.slice(0, 6),
+      totalOpenMemos: openMemos.length,
+    };
+  }, [
+    state.memos,
+    state.classes.length,
+    state.students.length,
+    today,
+    todayClasses,
+    todayStudents.length,
+    missingRecords.length,
+    unfinishedWrongStudents.length,
+    pendingKakao.length,
+  ]);
+
+  const primaryClassName = todayClasses[0]?.name || state.classes[0]?.name || "오늘 수업 반";
 
   async function handleQuickRun(e: React.FormEvent) {
     e.preventDefault();
@@ -176,6 +253,87 @@ export default function TodayDeskPage() {
         ))}
       </section>
 
+      {/* Live Today AI Briefing (Auto-surfaced from Classes, Records & Calendar Memo) */}
+      <section className="border border-[#E8E8E8] border-l-2 border-l-accent bg-[#FAFAFA] p-5 sm:p-6">
+        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E8E8] pb-3">
+          <div className="flex items-center gap-2 font-mono-tabular text-[11px]">
+            <span className="inline-block h-1.5 w-1.5 bg-accent" />
+            <span className="font-semibold text-black">TODAY BRIEFING</span>
+            <span className="text-[#A9A9A9]">·</span>
+            <span className="text-[#757575]">수업 · 기록 · 달력 메모 실시간 요약</span>
+          </div>
+          <div className="flex items-center gap-4 font-mono-tabular text-[10px]">
+            <span className="text-[#757575]">
+              오늘/지연{" "}
+              <strong className={briefing.todayCount + briefing.overdueCount > 0 ? "text-accent" : "text-black"}>
+                {briefing.todayCount + briefing.overdueCount}
+              </strong>
+              {" · "}다가오는 일정 <strong className="text-black">{briefing.upcomingCount}</strong>
+            </span>
+            <Link
+              href="/memo"
+              className="inline-flex items-center gap-1 text-black underline underline-offset-2 transition-colors hover:text-accent"
+            >
+              <Calendar size={11} /> 달력 메모
+            </Link>
+          </div>
+        </div>
+
+        <p className="mt-3.5 text-sm leading-relaxed text-black">
+          {briefing.headline}
+        </p>
+
+        {briefing.priorityMemos.length > 0 ? (
+          <div className="mt-4 grid gap-2 sm:grid-cols-2">
+            {briefing.priorityMemos.map(({ memo, tag, date, urgent }) => (
+              <div
+                key={memo.id}
+                className="flex items-start justify-between gap-3 border border-[#E8E8E8] bg-white px-3.5 py-2.5 transition-colors hover:border-black"
+              >
+                <div className="flex min-w-0 flex-1 items-start gap-2.5">
+                  <button
+                    type="button"
+                    onClick={() => toggleMemoDirect(memo.id)}
+                    aria-label="완료 표시"
+                    className="mt-0.5 inline-flex h-4 w-4 shrink-0 items-center justify-center border border-[#A9A9A9] bg-white transition-colors hover:border-accent"
+                  />
+                  <div className="min-w-0 flex-1">
+                    <div className="flex items-center gap-1.5">
+                      <span
+                        className={`shrink-0 px-1.5 py-0.5 font-mono-tabular text-[9px] font-semibold ${
+                          urgent
+                            ? "bg-accent text-accent-fg"
+                            : "border border-[#E8E8E8] bg-[#FAFAFA] text-[#555555]"
+                        }`}
+                      >
+                        {tag}
+                      </span>
+                      {memo.pinned && <Pin size={10} className="shrink-0 text-accent" />}
+                      <span className="truncate text-xs font-medium text-black">{memo.title}</span>
+                    </div>
+                    {memo.content && (
+                      <p className="mt-1 line-clamp-1 text-[11px] text-[#757575]">
+                        {memo.content}
+                      </p>
+                    )}
+                  </div>
+                </div>
+                <span className="shrink-0 font-mono-tabular text-[10px] text-[#A9A9A9]">
+                  {dayjs(date).format("MM/DD")}
+                </span>
+              </div>
+            ))}
+          </div>
+        ) : (
+          <div className="mt-3.5 flex items-center justify-between border-t border-[#E8E8E8] pt-3 text-xs text-[#757575]">
+            <span>오늘과 다가오는 7일 이내에 남은 메모·인수인계 항목이 없습니다.</span>
+            <Link href="/memo" className="shrink-0 font-mono-tabular text-[10px] text-black hover:text-accent">
+              일정 추가 →
+            </Link>
+          </div>
+        )}
+      </section>
+
       {/* Asymmetric 2-Column Editorial Split */}
       <div className="grid gap-12 lg:grid-cols-12">
         {/* Left: AI 1-Click Automated Suggestions (Hover-Dimming Index) */}
@@ -224,7 +382,7 @@ export default function TodayDeskPage() {
                   02 · REPORT + KAKAO QUEUE
                 </div>
                 <h3 className="mt-1 text-sm font-medium text-black">
-                  고1 심화 A반 일일 성장 리포트 카카오톡 발송 초안 일괄 준비
+                  {primaryClassName} 일일 성장 리포트 카카오톡 발송 초안 일괄 준비
                 </h3>
                 <p className="mt-0.5 text-xs text-[#757575]">
                   학부모별 맞춤 문구와 리포트를 큐에 적재 (실제 발송은 Tier 3 승인 후 실행)
@@ -235,7 +393,7 @@ export default function TodayDeskPage() {
                 disabled={copilotBusy}
                 onClick={() => {
                   setCopilotOpen(true);
-                  void sendCopilotPrompt("고1 심화 A반 오늘 리포트 카톡 발송 준비해줘");
+                  void sendCopilotPrompt(`${primaryClassName} 오늘 리포트 카톡 발송 준비해줘`);
                 }}
                 className="shrink-0 border border-black bg-white px-3.5 py-1.5 font-mono-tabular text-[11px] font-medium text-black transition-colors hover:border-accent hover:bg-accent-hover hover:text-accent-hover-fg"
               >

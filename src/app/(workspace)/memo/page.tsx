@@ -12,7 +12,6 @@ import {
   Pencil,
   Pin,
   Plus,
-  Sparkles,
   Trash2,
 } from "lucide-react";
 import { useAuth } from "@/core/auth/AuthProvider";
@@ -182,13 +181,6 @@ export default function MemoCalendarPage() {
     setEditingId(null);
   }
 
-  async function askAiBriefing() {
-    setCopilotOpen(true);
-    await sendCopilotPrompt(
-      `달력 메모(${dayjs(selectedDate).format("M월 D일")} 및 다가오는 일정 포함)를 확인해서 오늘 꼭 챙겨야 할 일과 인수인계 핵심을 브리핑해줘.`
-    );
-  }
-
   async function askAiExecuteMemo(m: WorkspaceMemo) {
     setCopilotOpen(true);
     await sendCopilotPrompt(
@@ -213,18 +205,9 @@ export default function MemoCalendarPage() {
             일정 · 인수인계 캘린더 메모
           </h1>
           <p className="mt-1 text-xs text-[#757575]">
-            날짜를 선택해 할 일·인수인계·계획을 자유롭게 기록하세요. AI 코파일럿이 달력 메모를 실시간으로 인지합니다.
+            날짜를 선택해 할 일·인수인계·계획을 자유롭게 기록하세요. 남긴 메모는 Today Desk 브리핑과 AI 코파일럿에 자동 반영됩니다.
           </p>
         </div>
-
-        <button
-          type="button"
-          disabled={copilotBusy}
-          onClick={() => void askAiBriefing()}
-          className="inline-flex shrink-0 items-center gap-1.5 bg-black px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-40"
-        >
-          <Sparkles size={13} /> AI 일정 브리핑
-        </button>
       </div>
 
       {/* Main Split: Animated Month Calendar (Left) + Selected Day Panel (Right) */}
