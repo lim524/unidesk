@@ -84,6 +84,7 @@ interface UnideskContextValue {
     }>
   ) => { addedClasses: number; addedStudents: number; skippedDuplicates: number };
   saveTemplateDirect: (template: UniversalTemplate) => void;
+  deleteTemplateDirect: (templateId: string) => void;
   updateDocumentDirect: (doc: DocumentInstance) => void;
   addProblemsDirect: (items: Omit<MathProblemItem, "id" | "createdAt">[]) => MathProblemItem[];
   updateProblemDirect: (id: string, patch: Partial<MathProblemItem>) => void;
@@ -1443,6 +1444,16 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
     }));
   }, []);
 
+  const deleteTemplateDirect = useCallback((templateId: string) => {
+    setState(prev => {
+      if (prev.templates.length <= 1) return prev;
+      return {
+        ...prev,
+        templates: prev.templates.filter(t => t.id !== templateId),
+      };
+    });
+  }, []);
+
   const updateDocumentDirect = useCallback((doc: DocumentInstance) => {
     setState(prev => ({
       ...prev,
@@ -1684,6 +1695,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         addClassDirect,
         bulkImportRosterDirect,
         saveTemplateDirect,
+        deleteTemplateDirect,
         updateDocumentDirect,
         addProblemsDirect,
         updateProblemDirect,

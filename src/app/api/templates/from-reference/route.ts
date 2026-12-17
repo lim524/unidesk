@@ -22,7 +22,10 @@ interface FromReferenceRequest {
   blockConfig?: AcademyBlockConfig;
   imageBase64?: string;
   imageMimeType?: string;
+  extractedText?: string;
   filename?: string;
+  baseTemplate?: UniversalTemplate;
+  overwriteBase?: boolean;
 }
 
 function buildSmartReferenceFallback(req: FromReferenceRequest): {
@@ -45,6 +48,48 @@ function buildSmartReferenceFallback(req: FromReferenceRequest): {
       : isGreen
         ? "radial-gradient(circle at 15% 10%, rgba(16, 185, 129, 0.18) 0%, transparent 45%), linear-gradient(180deg, #ECFDF5 0%, #FFFFFF 55%, #F0FDF4 100%)"
         : "radial-gradient(circle at 85% 12%, rgba(56, 189, 248, 0.2) 0%, transparent 45%), linear-gradient(180deg, #EFF6FF 0%, #FFFFFF 55%, #F8FAFC 100%)";
+
+  // If remixing an existing UNIDESK template, start from its full DSL baseline
+  if (req.baseTemplate) {
+    const base = req.baseTemplate;
+    const nextDsl: UniversalTemplateDSL = {
+      ...base.dsl,
+      category: req.category || base.category,
+      canvas: {
+        ...base.dsl.canvas,
+        ...(isDark ? { backgroundColor: "#0F172A", backgroundGradient: bgGradient } : {}),
+        ...(isWarm ? { backgroundGradient: bgGradient } : {}),
+        ...(isGreen ? { backgroundGradient: bgGradient } : {}),
+      },
+      theme: {
+        ...base.dsl.theme,
+        ...(isWarm || isDark || isGreen ? { primaryColor: primary, accentColor: accent } : {}),
+        ...(isDark ? { textColor: "#F8FAFC", mutedTextColor: "#94A3B8", surfaceColor: "#1E293B" } : {}),
+      },
+      branding: {
+        ...base.dsl.branding,
+        academyName: academy,
+      },
+    };
+
+    return {
+      template: {
+        ...base,
+        id: req.overwriteBase ? base.id : `tpl-${crypto.randomUUID().slice(0, 8)}`,
+        name: req.overwriteBase ? base.name : `${base.name} (수정본)`,
+        description: prompt || base.description,
+        category: req.category || base.category,
+        syncWithAcademyBlocks: (req.category || base.category) === "student_report"
+          ? base.syncWithAcademyBlocks !== false
+          : false,
+        dsl: nextDsl,
+        selfCritiqueNote: `기존 템플릿('${base.name}')을 기반으로 요청하신 스타일·구성을 반영해 수정했습니다.`,
+        updatedAt: new Date().toISOString().slice(0, 10),
+      },
+      visualModelUsed: "remix-baseline",
+      critiqueNote: `기존 템플릿('${base.name}') 기반 리믹스 완료`,
+    };
+  }
 
   const isLayers =
     req.category === "seasonal_greeting" ||
@@ -293,7 +338,15 @@ export async function POST(req: NextRequest) {
     ? `\n4) [중요 — 학원 공통 블록 자동 반영] 이 템플릿은 '학습 리포트(student_report)'입니다. 참조 디자인의 색감·타이포·분위기는 살리되, 데이터 섹션(sections)은 반드시 아래 학원 활성 블록에 맞춰 구성하고 비활성/내부전용 블록 섹션은 제외하세요.\n   - ${summarizeBlockConfigForAi(normalizeBlockConfig(body.blockConfig))}\n   - 사용 가능 섹션 타입: hero_header, kpi_strip, wrong_clinic, data_chart, progress_tracker, academy_blocks_summary, custom_kv_grid, feedback_box, footer_notice`
     : `\n4) [중요 — 비보고서 카테고리] 이 템플릿은 학습 리포트가 아닌 '${body.category}' 문서입니다. 학생 출결·오답·성적 블록은 넣지 말고, 학원 브랜딩과 안내/인사/분석 본문 중심으로 깔끔하게 구성하세요.`;
 
-  // Step 1: Vision decomposition -> UniversalTemplateDSL + text-free visual asset prompt
+  const remixInstruction = body.baseTemplate
+    ? `\n5) [기존 템플릿 수정/리믹스 모드] 사용자가 기존 템플릿('${body.baseTemplate.name}')을 가져와 수정하려 합니다. 기존 DSL 구조·customFields·sections/layers를 최대한 보존하되, 사용자의 수정 지시와 첨부 참조 파일의 변경 사항을 정확하게 반영하세요.\n[기존 템플릿 DSL]\n${JSON.stringify(body.baseTemplate.dsl).slice(0, 8000)}`
+    : "";
+
+  const extractedDocContext = body.extractedText?.trim()
+    ? `\n\n[기존 보고서/문서에서 추출한 텍스트 및 표 구조 (${body.filename || "업로드 파일"})]\n${body.extractedText.slice(0, 10000)}\n※ 위 기존 보고서의 실제 항목명·문구·구성을 충실히 반영해 편집 가능한 customFields와 sections/layers로 변환하세요.`
+    : "";
+
+  // Step 1: Vision/Document decomposition -> UniversalTemplateDSL + text-free visual asset prompt
   const aiRes = await callGeminiJson<{
     name?: string;
     description?: string;
@@ -303,20 +356,20 @@ export async function POST(req: NextRequest) {
   }>({
     task: "vision_extract",
     systemInstruction: `당신은 학원 디자인 템플릿 아키텍트입니다.
-사용자가 업로드한 참조 이미지와 요청(카테고리: ${body.category})을 분석하여:
+사용자가 업로드한 기존 보고서·양식 파일(이미지/PDF/HWPX/DOCX/TXT) 또는 기존 템플릿과 요청(카테고리: ${body.category})을 분석하여:
 1) 텍스트/데이터 영역과 배경/일러스트 영역을 분리하고
 2) 재사용 가능한 UniversalTemplateDSL JSON과 텍스트-프리 배경/일러스트 프롬프트(visualAssetPrompt)를 생성하세요.
-3) 한국어 가독성과 모바일 카톡 열람 비율을 고려한 Visual Self-Critique 보정 메모(selfCritiqueNote)를 포함하세요.${blockPolicyInstruction}
+3) 한국어 가독성과 모바일 카톡 열람 비율을 고려한 Visual Self-Critique 보정 메모(selfCritiqueNote)를 포함하세요.${blockPolicyInstruction}${remixInstruction}
 
 반드시 아래 JSON 구조로 반환하세요:
 {
   "name": "템플릿 이름",
   "description": "한 줄 설명",
-  "visualAssetPrompt": "NO text/letters. Clean background illustration matching reference mood...",
+  "visualAssetPrompt": "NO text/letters. Clean background illustration matching reference mood... (기존 템플릿 텍스트/색상만 수정할 때는 빈 문자열 가능)",
   "selfCritiqueNote": "시각 검수 및 여백·색감 보정 내역",
-  "dsl": { ... UniversalTemplateDSL (schemaVersion: 2, category: "${body.category}", renderMode: "${["seasonal_greeting", "notice_poster", "exam_cover", "other"].includes(body.category) ? "layers" : "blocks"}") ... }
+  "dsl": { ... UniversalTemplateDSL (schemaVersion: 2, category: "${body.category}", renderMode: "${body.baseTemplate ? body.baseTemplate.dsl.renderMode : ["seasonal_greeting", "notice_poster", "exam_cover", "other"].includes(body.category) ? "layers" : "blocks"}") ... }
 }`,
-    userPrompt: `학원명: ${body.academyName || "유니데스크 수학연구소"}\n카테고리: ${body.category}\n사용자 스타일 지시: ${body.prompt || "참조 디자인 분위기를 살린 깔끔한 학원 템플릿을 만들어 주세요."}`,
+    userPrompt: `학원명: ${body.academyName || "유니데스크 수학연구소"}\n카테고리: ${body.category}\n사용자 요청: ${body.prompt || (body.baseTemplate ? "기존 템플릿을 깔끔하게 업그레이드해 주세요." : "업로드한 기존 보고서·양식의 구조와 디자인을 살린 편집 가능한 템플릿을 만들어 주세요.")}${extractedDocContext}`,
     imageBase64: body.imageBase64,
     imageMimeType: body.imageMimeType,
   });
@@ -374,7 +427,7 @@ export async function POST(req: NextRequest) {
   }
 
   const template: UniversalTemplate = {
-    id: `tpl-${crypto.randomUUID().slice(0, 8)}`,
+    id: body.baseTemplate && body.overwriteBase ? body.baseTemplate.id : `tpl-${crypto.randomUUID().slice(0, 8)}`,
     name: aiRes.data.name || fallback.template.name,
     description: aiRes.data.description || fallback.template.description,
     category: body.category,

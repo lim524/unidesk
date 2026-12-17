@@ -4,19 +4,28 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { toPng } from "html-to-image";
 import {
+  ArrowDown,
+  ArrowUp,
   ChevronDown,
   ChevronLeft,
   ChevronRight,
+  Copy,
   Download,
+  Eye,
+  EyeOff,
+  FileText,
   ImagePlus,
   Loader2,
   Plus,
+  SlidersHorizontal,
   Trash2,
+  Upload,
 } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { authFetch } from "@/core/auth/auth-fetch";
 import { UniversalTemplateRenderer } from "@/domains/templates/UniversalTemplateRenderer";
 import { downloadKakaoBridgeBundle } from "@/domains/kakao/download-bridge";
+import { prepareCopilotAttachment } from "@/domains/files/universal-file-parser";
 import {
   BUILT_IN_BLOCK_MAP,
   getReportVisibleBuiltInBlocks,
@@ -63,6 +72,7 @@ export default function UniversalStudioPage() {
     cloudSync,
     setUiContext,
     saveTemplateDirect,
+    deleteTemplateDirect,
     dispatchAiAction,
     addKakaoJobsDirect,
     dispatchApprovedKakaoJobs,
@@ -98,11 +108,22 @@ export default function UniversalStudioPage() {
       "오늘 수업에 성실히 참여하여 핵심 개념을 잘 이해했습니다. 남은 오답 문항은 쌍둥이 변형으로 완벽히 보완하겠습니다."
   );
 
-  const [refCategory, setRefCategory] = useState<TemplateCategory>("seasonal_greeting");
+  const [refCategory, setRefCategory] = useState<TemplateCategory>("student_report");
   const [refPrompt, setRefPrompt] = useState("");
-  const [refImage, setRefImage] = useState<{ base64: string; mimeType: string; name: string } | null>(null);
+  const [refBaseTemplateId, setRefBaseTemplateId] = useState<string>("");
+  const [refOverwriteBase, setRefOverwriteBase] = useState(false);
+  const [refUpload, setRefUpload] = useState<{
+    base64?: string;
+    extractedText?: string;
+    mimeType: string;
+    name: string;
+    summary?: string;
+  } | null>(null);
+  const [parsingRefFile, setParsingRefFile] = useState(false);
   const [buildingRef, setBuildingRef] = useState(false);
   const [refStatus, setRefStatus] = useState("");
+  const [designEditorOpen, setDesignEditorOpen] = useState(false);
+  const [quickEditAiPrompt, setQuickEditAiPrompt] = useState("");
 
   const [sendingKakao, setSendingKakao] = useState(false);
   const [downloadingBridge, setDownloadingBridge] = useState(false);
@@ -112,6 +133,7 @@ export default function UniversalStudioPage() {
   const previewContainerRef = useRef<HTMLDivElement>(null);
   const [previewScale, setPreviewScale] = useState(0.75);
   const fileInputRef = useRef<HTMLInputElement>(null);
+  const jsonImportRef = useRef<HTMLInputElement>(null);
 
   const activeTemplate: UniversalTemplate = useMemo(
     () => state.templates.find(t => t.id === selectedTemplateId) ?? state.templates[0],
@@ -283,23 +305,138 @@ export default function UniversalStudioPage() {
     }
   }
 
-  function handleRefFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setRefImage({ base64: reader.result, mimeType: file.type || "image/png", name: file.name });
-      }
+  function handleDuplicateActiveTemplate() {
+    if (!activeTemplate) return;
+    const cloned: UniversalTemplate = {
+      ...activeTemplate,
+      id: `tpl-${crypto.randomUUID().slice(0, 8)}`,
+      name: `${activeTemplate.name} (복사본)`,
+      dsl: JSON.parse(JSON.stringify(activeTemplate.dsl)),
+      updatedAt: todayIso(),
     };
-    reader.readAsDataURL(file);
+    saveTemplateDirect(cloned);
+    setSelectedTemplateId(cloned.id);
+    setDesignEditorOpen(true);
+  }
+
+  function handleExportTemplateJson() {
+    if (!activeTemplate) return;
+    const blob = new Blob([JSON.stringify(activeTemplate, null, 2)], {
+      type: "application/json",
+    });
+    const url = URL.createObjectURL(blob);
+    const a = document.createElement("a");
+    a.href = url;
+    a.download = `${activeTemplate.name.replace(/[\\/:*?"<>|]/g, "_")}.unidesk-template.json`;
+    a.click();
+    setTimeout(() => URL.revokeObjectURL(url), 3000);
+  }
+
+  async function importTemplateJsonFile(file: File): Promise<boolean> {
+    try {
+      const text = await file.text();
+      const parsed = JSON.parse(text) as Partial<UniversalTemplate>;
+      if (!parsed || !parsed.dsl || typeof parsed.dsl !== "object") {
+        setRefStatus("올바른 UNIDESK 템플릿 JSON 파일이 아닙니다.");
+        return false;
+      }
+      const imported: UniversalTemplate = {
+        id: `tpl-${crypto.randomUUID().slice(0, 8)}`,
+        name: parsed.name || file.name.replace(/\.json$/i, ""),
+        description: parsed.description || "가져온 UNIDESK 템플릿",
+        category: parsed.category || parsed.dsl.category || "student_report",
+        syncWithAcademyBlocks:
+          typeof parsed.syncWithAcademyBlocks === "boolean"
+            ? parsed.syncWithAcademyBlocks
+            : (parsed.category || parsed.dsl.category) === "student_report",
+        dsl: parsed.dsl,
+        updatedAt: todayIso(),
+      };
+      saveTemplateDirect(imported);
+      setSelectedTemplateId(imported.id);
+      setActiveTab("editor");
+      setDesignEditorOpen(true);
+      setRefStatus(`템플릿 '${imported.name}'을(를) 바로 불러왔습니다.`);
+      return true;
+    } catch {
+      setRefStatus("JSON 템플릿 파일을 읽지 못했습니다.");
+      return false;
+    }
+  }
+
+  function startRemixTemplate(tpl: UniversalTemplate) {
+    setRefBaseTemplateId(tpl.id);
+    setRefCategory(tpl.category);
+    setRefOverwriteBase(false);
+    setLibraryOpen(false);
+    setActiveTab("reference");
+  }
+
+  function patchActiveTemplateDsl(
+    updater: (prev: UniversalTemplate) => UniversalTemplate
+  ) {
+    if (!activeTemplate) return;
+    saveTemplateDirect({
+      ...updater(activeTemplate),
+      updatedAt: todayIso(),
+    });
+  }
+
+  async function handleQuickAiEditActiveTemplate(e: React.FormEvent) {
+    e.preventDefault();
+    if (!quickEditAiPrompt.trim() || !activeTemplate) return;
+    setCopilotOpen(true);
+    const text = quickEditAiPrompt.trim();
+    setQuickEditAiPrompt("");
+    await sendCopilotPrompt(
+      `현재 열려 있는 템플릿('${activeTemplate.name}', id=${activeTemplate.id})을 다음과 같이 수정해 줘: ${text}`
+    );
+  }
+
+  async function handleRefFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
     e.target.value = "";
+    if (!file) return;
+
+    // Instant import for UNIDESK .json templates
+    if (/\.json$/i.test(file.name)) {
+      await importTemplateJsonFile(file);
+      return;
+    }
+
+    setParsingRefFile(true);
+    setRefStatus(`'${file.name}' 분석 중…`);
+    try {
+      const prepared = await prepareCopilotAttachment(file);
+      setRefUpload({
+        base64: prepared.base64,
+        extractedText: prepared.extractedText,
+        mimeType: prepared.mimeType,
+        name: prepared.name,
+        summary: prepared.summary,
+      });
+      setRefStatus(`준비 완료 — ${prepared.name} (${prepared.summary || "분석 준비"})`);
+    } catch (err) {
+      setRefStatus(
+        err instanceof Error ? err.message : "파일을 읽지 못했습니다. (PDF, 이미지, HWPX, DOCX, TXT, JSON 지원)"
+      );
+    } finally {
+      setParsingRefFile(false);
+    }
   }
 
   async function handleGenerateFromReference(e: React.FormEvent) {
     e.preventDefault();
+    const baseTemplate = refBaseTemplateId
+      ? state.templates.find(t => t.id === refBaseTemplateId)
+      : undefined;
+
     setBuildingRef(true);
-    setRefStatus("01/03 AI 참조 레이어 분해 중…");
+    setRefStatus(
+      baseTemplate
+        ? `01/03 기존 템플릿 '${baseTemplate.name}' 기반 AI 수정 중…`
+        : "01/03 기존 보고서 · 참조 디자인 AI 분석 및 편집 양식 생성 중…"
+    );
     try {
       const res = await authFetch("/api/templates/from-reference", {
         method: "POST",
@@ -312,9 +449,12 @@ export default function UniversalStudioPage() {
             refCategory === "student_report"
               ? normalizeBlockConfig(state.settings.blockConfig)
               : undefined,
-          imageBase64: refImage?.base64,
-          imageMimeType: refImage?.mimeType,
-          filename: refImage?.name,
+          imageBase64: refUpload?.base64,
+          imageMimeType: refUpload?.mimeType,
+          extractedText: refUpload?.extractedText,
+          filename: refUpload?.name,
+          baseTemplate,
+          overwriteBase: Boolean(baseTemplate && refOverwriteBase),
         }),
       });
       const data = (await res.json().catch(() => ({}))) as {
@@ -330,7 +470,8 @@ export default function UniversalStudioPage() {
       if (data.template) {
         saveTemplateDirect(data.template);
         setSelectedTemplateId(data.template.id);
-        setRefStatus(`DONE — ${data.critiqueNote || "Visual Self-Critique 완료"}`);
+        setRefStatus(`DONE — ${data.critiqueNote || "편집 가능한 템플릿 생성 완료"}`);
+        setDesignEditorOpen(true);
         setActiveTab("editor");
       }
     } catch {
@@ -450,7 +591,7 @@ export default function UniversalStudioPage() {
         <div className="flex flex-wrap items-center gap-5 text-xs">
           {[
             { id: "editor" as const, no: "01", label: "양식 · 프리뷰" },
-            { id: "reference" as const, no: "02", label: "참조 AI 제작" },
+            { id: "reference" as const, no: "02", label: "가져오기 · AI 리믹스" },
             { id: "kakao" as const, no: "03", label: `카톡 큐 (${pendingJobs.length})` },
           ].map(t => (
             <button
@@ -484,7 +625,43 @@ export default function UniversalStudioPage() {
             </span>
           </div>
 
-          <div className="flex items-center gap-3 text-xs">
+          <div className="flex flex-wrap items-center gap-3 text-xs">
+            <input
+              ref={jsonImportRef}
+              type="file"
+              accept=".json,application/json"
+              className="hidden"
+              onChange={e => {
+                const f = e.target.files?.[0];
+                e.target.value = "";
+                if (f) void importTemplateJsonFile(f);
+              }}
+            />
+            <button
+              type="button"
+              onClick={handleDuplicateActiveTemplate}
+              title="현재 템플릿을 복제해 수정"
+              className="inline-flex items-center gap-1 font-mono-tabular text-[11px] text-[#757575] transition-colors hover:text-black"
+            >
+              <Copy size={11} /> 복제
+            </button>
+            <button
+              type="button"
+              onClick={handleExportTemplateJson}
+              title="현재 템플릿을 JSON 파일로 저장"
+              className="hidden items-center gap-1 font-mono-tabular text-[11px] text-[#757575] transition-colors hover:text-black sm:inline-flex"
+            >
+              <Download size={11} /> JSON
+            </button>
+            <button
+              type="button"
+              onClick={() => jsonImportRef.current?.click()}
+              title="저장된 UNIDESK 템플릿 JSON 가져오기"
+              className="hidden items-center gap-1 font-mono-tabular text-[11px] text-[#757575] transition-colors hover:text-black sm:inline-flex"
+            >
+              <Upload size={11} /> 불러오기
+            </button>
+            <span className="h-3 w-px bg-[#E8E8E8]" />
             <button
               type="button"
               onClick={() => setLibraryOpen(v => !v)}
@@ -502,7 +679,7 @@ export default function UniversalStudioPage() {
               onClick={() => setActiveTab("reference")}
               className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-semibold text-accent hover:underline"
             >
-              <Plus size={12} /> NEW AI TEMPLATE
+              <Plus size={12} /> 가져오기 · 리믹스
             </button>
           </div>
         </div>
@@ -560,33 +737,62 @@ export default function UniversalStudioPage() {
                 </div>
 
                 {/* Scrollable compact template list (scales to 50+ templates) */}
-                <div className="grid max-h-[210px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
+                <div className="grid max-h-[240px] gap-2 overflow-y-auto pr-1 sm:grid-cols-2 lg:grid-cols-3">
                   {filteredTemplates.map((tpl, i) => {
                     const active = tpl.id === activeTemplate?.id;
                     return (
-                      <button
+                      <div
                         key={tpl.id}
-                        type="button"
-                        onClick={() => {
-                          setSelectedTemplateId(tpl.id);
-                          setLibraryOpen(false);
-                          if (activeTab === "reference") setActiveTab("editor");
-                        }}
-                        className={`border p-3 text-left transition-colors ${
+                        className={`flex flex-col justify-between border p-3 text-left transition-colors ${
                           active
                             ? "border-accent bg-white"
                             : "border-[#E8E8E8] bg-white hover:border-black"
                         }`}
                       >
-                        <div className="flex items-center justify-between font-mono-tabular text-[10px]">
-                          <span className={active ? "font-semibold text-accent" : "text-[#A9A9A9]"}>
-                            {String(i + 1).padStart(2, "0")}
-                          </span>
-                          <span className="text-[#757575]">{CATEGORY_LABELS[tpl.category]}</span>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setSelectedTemplateId(tpl.id);
+                            setLibraryOpen(false);
+                            if (activeTab === "reference") setActiveTab("editor");
+                          }}
+                          className="w-full text-left"
+                        >
+                          <div className="flex items-center justify-between font-mono-tabular text-[10px]">
+                            <span className={active ? "font-semibold text-accent" : "text-[#A9A9A9]"}>
+                              {String(i + 1).padStart(2, "0")}
+                            </span>
+                            <span className="text-[#757575]">{CATEGORY_LABELS[tpl.category]}</span>
+                          </div>
+                          <div className="mt-1 truncate text-xs font-semibold text-black">{tpl.name}</div>
+                          <div className="mt-0.5 truncate text-[10.5px] text-[#757575]">{tpl.description}</div>
+                        </button>
+                        <div className="mt-2 flex items-center justify-between border-t border-[#F0F0F0] pt-2 font-mono-tabular text-[10px]">
+                          <button
+                            type="button"
+                            onClick={() => startRemixTemplate(tpl)}
+                            className="text-[#555555] hover:text-accent"
+                          >
+                            AI 리믹스 →
+                          </button>
+                          {state.templates.length > 1 && (
+                            <button
+                              type="button"
+                              onClick={() => {
+                                deleteTemplateDirect(tpl.id);
+                                if (selectedTemplateId === tpl.id) {
+                                  const next = state.templates.find(t => t.id !== tpl.id);
+                                  if (next) setSelectedTemplateId(next.id);
+                                }
+                              }}
+                              aria-label="템플릿 삭제"
+                              className="text-[#A9A9A9] hover:text-[#B91C1C]"
+                            >
+                              <Trash2 size={11} />
+                            </button>
+                          )}
                         </div>
-                        <div className="mt-1 truncate text-xs font-semibold text-black">{tpl.name}</div>
-                        <div className="mt-0.5 truncate text-[10.5px] text-[#757575]">{tpl.description}</div>
-                      </button>
+                      </div>
                     );
                   })}
                 </div>
@@ -597,7 +803,7 @@ export default function UniversalStudioPage() {
       </div>
 
       <AnimatePresence mode="wait">
-        {/* TAB 2: Reference Image -> AI Template Builder */}
+        {/* TAB 2: Import Existing Report / Template & AI Remix Builder */}
         {activeTab === "reference" && (
           <motion.form
             key="ref"
@@ -609,53 +815,115 @@ export default function UniversalStudioPage() {
           >
             <div className="space-y-4 lg:col-span-5">
               <div className="font-mono-tabular text-[10px] text-accent">
-                AI VISION + VISUAL LAYER + SELF-CRITIQUE
+                IMPORT EXISTING REPORT · AI REMIX
               </div>
               <h2 className="text-lg font-semibold tracking-[-0.02em] text-black">
-                참조 디자인 업로드
+                기존 보고서 · 템플릿 가져오기
               </h2>
               <p className="text-xs leading-relaxed text-[#757575]">
-                미리캔버스·포스터·추석 카드·분석지 이미지를 올리면 배경/일러스트와 편집 가능한 텍스트·데이터 레이어를 자동 분리해 재사용 템플릿과 입력 폼을 생성합니다.
+                학원에서 쓰던 기존 보고서·안내문 파일(<strong>PDF · 이미지 · 한글 .hwpx · 워드 .docx · TXT · JSON</strong>)을
+                올리거나, 아래에서 <strong>기존 UNIDESK 템플릿</strong>을 불러와 원하는 대로 수정·재제작할 수 있습니다.
               </p>
 
               <input
                 ref={fileInputRef}
                 type="file"
-                accept="image/*,.pdf"
+                accept="image/*,.heic,.heif,.pdf,.hwpx,.docx,.txt,.json"
                 className="hidden"
-                onChange={handleRefFileChange}
+                onChange={e => void handleRefFileChange(e)}
               />
               <button
                 type="button"
+                disabled={parsingRefFile}
                 onClick={() => fileInputRef.current?.click()}
-                className="flex h-44 w-full flex-col items-center justify-center border border-dashed border-[#D1D1D1] bg-[#FAFAFA] p-4 text-center transition-colors hover:border-black"
+                className="flex h-44 w-full flex-col items-center justify-center border border-dashed border-[#D1D1D1] bg-[#FAFAFA] p-4 text-center transition-colors hover:border-black disabled:opacity-50"
               >
-                {refImage ? (
+                {parsingRefFile ? (
+                  <div className="flex flex-col items-center gap-2">
+                    <Loader2 size={20} className="animate-spin text-accent" />
+                    <span className="text-xs text-[#757575]">파일 분석 중…</span>
+                  </div>
+                ) : refUpload ? (
                   <div className="space-y-2">
-                    <img
-                      src={refImage.base64}
-                      alt="참조 미리보기"
-                      className="mx-auto max-h-28 object-contain"
-                    />
-                    <span className="block font-mono-tabular text-[11px] text-accent">
-                      {refImage.name}
+                    {refUpload.base64 ? (
+                      <img
+                        src={refUpload.base64}
+                        alt="업로드 미리보기"
+                        className="mx-auto max-h-24 object-contain"
+                      />
+                    ) : (
+                      <FileText size={26} className="mx-auto text-accent" />
+                    )}
+                    <span className="block max-w-[260px] truncate font-mono-tabular text-[11px] font-medium text-black">
+                      {refUpload.name}
                     </span>
+                    {refUpload.summary && (
+                      <span className="block text-[10px] text-accent">{refUpload.summary}</span>
+                    )}
                   </div>
                 ) : (
                   <>
                     <ImagePlus size={22} className="text-[#757575]" />
                     <span className="mt-2 text-xs font-medium text-black">
-                      참조 이미지 / PDF 업로드
+                      기존 보고서 · 양식 파일 업로드
                     </span>
                     <span className="mt-0.5 text-[11px] text-[#A9A9A9]">
-                      텍스트 스타일 설명만으로도 제작 가능
+                      PDF · JPG/PNG/HEIC · HWPX · DOCX · TXT · JSON
                     </span>
                   </>
                 )}
               </button>
+
+              {refUpload && (
+                <button
+                  type="button"
+                  onClick={() => setRefUpload(null)}
+                  className="font-mono-tabular text-[10px] text-[#757575] underline underline-offset-2 hover:text-black"
+                >
+                  업로드 파일 비우기
+                </button>
+              )}
             </div>
 
             <div className="space-y-5 lg:col-span-7">
+              {/* 00. Optional Base Existing Template Picker */}
+              <div>
+                <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
+                  00 / BASE TEMPLATE (기존 템플릿 가져와서 수정 · 선택)
+                </label>
+                <div className="mt-2 flex flex-wrap items-center gap-3">
+                  <select
+                    value={refBaseTemplateId}
+                    onChange={e => {
+                      const nextId = e.target.value;
+                      setRefBaseTemplateId(nextId);
+                      const picked = state.templates.find(t => t.id === nextId);
+                      if (picked) setRefCategory(picked.category);
+                    }}
+                    className="flex-1 border-b border-black bg-transparent py-1.5 text-xs font-medium text-black focus:outline-none"
+                  >
+                    <option value="">새로 만들기 (업로드 파일 · 스타일 설명 기반)</option>
+                    {state.templates.map(t => (
+                      <option key={t.id} value={t.id}>
+                        [기존] {t.name} ({CATEGORY_LABELS[t.category]})
+                      </option>
+                    ))}
+                  </select>
+
+                  {refBaseTemplateId && (
+                    <label className="inline-flex cursor-pointer items-center gap-1.5 text-[11px] text-[#555555]">
+                      <input
+                        type="checkbox"
+                        checked={refOverwriteBase}
+                        onChange={e => setRefOverwriteBase(e.target.checked)}
+                        className="accent-accent"
+                      />
+                      원본 덮어쓰기
+                    </label>
+                  )}
+                </div>
+              </div>
+
               <div>
                 <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">01 / CATEGORY</label>
                 <div className="mt-2 flex flex-wrap gap-4 border-b border-[#E8E8E8] pb-3 text-xs">
@@ -678,13 +946,17 @@ export default function UniversalStudioPage() {
 
               <div>
                 <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
-                  02 / DESIGN BRIEF & FORM FIELDS
+                  02 / 수정 · 제작 지시사항
                 </label>
                 <textarea
                   rows={4}
                   value={refPrompt}
                   onChange={e => setRefPrompt(e.target.value)}
-                  placeholder='예) "따뜻한 크림·골드 톤의 추석 인사 겸 휴원 안내 카드 만들어줘. 휴원 날짜, 정상 등원일, 학부모님 성함을 입력 양식으로 빼줘."'
+                  placeholder={
+                    refBaseTemplateId
+                      ? '예) "기존 레이아웃은 유지하면서 컬러를 딥 네이비로 바꾸고, 기말고사 대비 전략 입력 칸을 추가해줘."'
+                      : '예) "올린 기존 보고서(PDF/HWPX/이미지) 구조를 그대로 살리되, 우리 학원 스타일로 깔끔하게 편집 가능한 템플릿으로 만들어줘."'
+                  }
                   className="mt-2 w-full border-b border-black bg-transparent py-2 text-xs leading-relaxed focus:outline-none"
                 />
               </div>
@@ -697,11 +969,17 @@ export default function UniversalStudioPage() {
 
               <button
                 type="submit"
-                disabled={buildingRef}
+                disabled={buildingRef || parsingRefFile}
                 className="inline-flex w-full items-center justify-center gap-2 bg-black py-3 text-xs font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-40"
               >
                 {buildingRef && <Loader2 size={14} className="animate-spin" />}
-                {buildingRef ? "AI 템플릿 제작 및 시각 검수 중…" : "참조 스타일로 AI 템플릿 & 입력 양식 제작 →"}
+                {buildingRef
+                  ? "AI 템플릿 분석 · 수정 중…"
+                  : refBaseTemplateId
+                    ? refOverwriteBase
+                      ? "선택한 기존 템플릿 AI 수정 반영 →"
+                      : "선택한 기존 템플릿 기반으로 새 수정본 제작 →"
+                    : "가져온 양식 · 지시로 편집 가능한 AI 템플릿 생성 →"}
               </button>
             </div>
           </motion.form>
@@ -1017,6 +1295,303 @@ export default function UniversalStudioPage() {
                     )}
                   </div>
                 )}
+
+                {/* 5. Direct Template Design & Structure Editor + 1-Line AI Tweak */}
+                <div className="space-y-3 border-t border-[#E8E8E8] pt-4">
+                  <button
+                    type="button"
+                    onClick={() => setDesignEditorOpen(v => !v)}
+                    className="flex w-full items-center justify-between text-left"
+                  >
+                    <span className="inline-flex items-center gap-1.5 font-mono-tabular text-[10px] font-semibold text-black">
+                      <SlidersHorizontal size={11} className="text-accent" />
+                      TEMPLATE DESIGN &amp; STRUCTURE (직접 수정)
+                    </span>
+                    <ChevronDown
+                      size={13}
+                      className={`text-[#757575] transition-transform ${designEditorOpen ? "rotate-180 text-black" : ""}`}
+                    />
+                  </button>
+
+                  <form
+                    onSubmit={e => void handleQuickAiEditActiveTemplate(e)}
+                    className="flex items-center gap-2 border-b border-[#D1D1D1] pb-1.5 focus-within:border-black"
+                  >
+                    <span className="font-mono-tabular text-[10px] font-semibold text-accent">AI &gt;</span>
+                    <input
+                      type="text"
+                      value={quickEditAiPrompt}
+                      onChange={e => setQuickEditAiPrompt(e.target.value)}
+                      placeholder="현재 템플릿 한 줄로 AI 수정 (예: 딥블루 톤으로 변경)"
+                      className="flex-1 bg-transparent text-[11px] text-black placeholder:text-[#A9A9A9] focus:outline-none"
+                    />
+                    <button
+                      type="submit"
+                      disabled={!quickEditAiPrompt.trim()}
+                      className="font-mono-tabular text-[10px] font-semibold text-black hover:text-accent disabled:opacity-30"
+                    >
+                      EDIT
+                    </button>
+                  </form>
+
+                  <AnimatePresence>
+                    {designEditorOpen && (
+                      <motion.div
+                        initial={{ opacity: 0, height: 0 }}
+                        animate={{ opacity: 1, height: "auto" }}
+                        exit={{ opacity: 0, height: 0 }}
+                        className="space-y-3.5 overflow-hidden pt-1"
+                      >
+                        <div className="grid gap-3 sm:grid-cols-2">
+                          <div className="sm:col-span-2">
+                            <label className="font-mono-tabular text-[9px] text-[#A9A9A9]">TEMPLATE NAME</label>
+                            <input
+                              type="text"
+                              value={activeTemplate.name}
+                              onChange={e =>
+                                patchActiveTemplateDsl(t => ({ ...t, name: e.target.value }))
+                              }
+                              className="mt-0.5 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs font-medium text-black focus:border-black focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="font-mono-tabular text-[9px] text-[#A9A9A9]">BADGE TEXT</label>
+                            <input
+                              type="text"
+                              value={activeTemplate.dsl.branding.badgeText || ""}
+                              onChange={e =>
+                                patchActiveTemplateDsl(t => ({
+                                  ...t,
+                                  dsl: {
+                                    ...t.dsl,
+                                    branding: { ...t.dsl.branding, badgeText: e.target.value },
+                                  },
+                                }))
+                              }
+                              className="mt-0.5 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs text-black focus:border-black focus:outline-none"
+                            />
+                          </div>
+                          <div>
+                            <label className="font-mono-tabular text-[9px] text-[#A9A9A9]">COLORS (포인트 · 배경)</label>
+                            <div className="mt-1 flex items-center gap-2">
+                              <input
+                                type="color"
+                                value={activeTemplate.dsl.theme.accentColor || "#2563EB"}
+                                onChange={e =>
+                                  patchActiveTemplateDsl(t => ({
+                                    ...t,
+                                    dsl: {
+                                      ...t.dsl,
+                                      theme: {
+                                        ...t.dsl.theme,
+                                        primaryColor: e.target.value,
+                                        accentColor: e.target.value,
+                                      },
+                                    },
+                                  }))
+                                }
+                                title="포인트 색상"
+                                className="h-6 w-8 cursor-pointer border border-[#D1D1D1] bg-white p-0.5"
+                              />
+                              <input
+                                type="color"
+                                value={activeTemplate.dsl.canvas.backgroundColor || "#FFFFFF"}
+                                onChange={e =>
+                                  patchActiveTemplateDsl(t => ({
+                                    ...t,
+                                    dsl: {
+                                      ...t.dsl,
+                                      canvas: {
+                                        ...t.dsl.canvas,
+                                        backgroundColor: e.target.value,
+                                        backgroundGradient: undefined,
+                                      },
+                                    },
+                                  }))
+                                }
+                                title="배경 색상"
+                                className="h-6 w-8 cursor-pointer border border-[#D1D1D1] bg-white p-0.5"
+                              />
+                            </div>
+                          </div>
+                          <div className="sm:col-span-2">
+                            <label className="font-mono-tabular text-[9px] text-[#A9A9A9]">FOOTER TEXT</label>
+                            <input
+                              type="text"
+                              value={activeTemplate.dsl.branding.footerText || ""}
+                              onChange={e =>
+                                patchActiveTemplateDsl(t => ({
+                                  ...t,
+                                  dsl: {
+                                    ...t.dsl,
+                                    branding: { ...t.dsl.branding, footerText: e.target.value },
+                                  },
+                                }))
+                              }
+                              className="mt-0.5 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs text-black focus:border-black focus:outline-none"
+                            />
+                          </div>
+                        </div>
+
+                        {/* Section order & visibility for blocks mode */}
+                        {activeTemplate.dsl.renderMode === "blocks" &&
+                          Array.isArray(activeTemplate.dsl.sections) && (
+                            <div className="space-y-1.5">
+                              <div className="font-mono-tabular text-[9px] text-[#A9A9A9]">
+                                SECTIONS (순서 · 제목 · 노출)
+                              </div>
+                              <div className="divide-y divide-[#E8E8E8] border border-[#E8E8E8] bg-[#FAFAFA]">
+                                {activeTemplate.dsl.sections.map((sec, idx, arr) => (
+                                  <div
+                                    key={sec.id}
+                                    className="flex items-center gap-2 px-2.5 py-1.5 text-[11px]"
+                                  >
+                                    <div className="flex flex-col">
+                                      <button
+                                        type="button"
+                                        disabled={idx === 0}
+                                        onClick={() =>
+                                          patchActiveTemplateDsl(t => {
+                                            const list = [...(t.dsl.sections || [])];
+                                            const [m] = list.splice(idx, 1);
+                                            list.splice(idx - 1, 0, m);
+                                            return { ...t, dsl: { ...t.dsl, sections: list } };
+                                          })
+                                        }
+                                        className="text-[#A9A9A9] hover:text-black disabled:opacity-25"
+                                      >
+                                        <ArrowUp size={9} />
+                                      </button>
+                                      <button
+                                        type="button"
+                                        disabled={idx === arr.length - 1}
+                                        onClick={() =>
+                                          patchActiveTemplateDsl(t => {
+                                            const list = [...(t.dsl.sections || [])];
+                                            const [m] = list.splice(idx, 1);
+                                            list.splice(idx + 1, 0, m);
+                                            return { ...t, dsl: { ...t.dsl, sections: list } };
+                                          })
+                                        }
+                                        className="text-[#A9A9A9] hover:text-black disabled:opacity-25"
+                                      >
+                                        <ArrowDown size={9} />
+                                      </button>
+                                    </div>
+                                    <input
+                                      type="text"
+                                      value={sec.title}
+                                      onChange={e =>
+                                        patchActiveTemplateDsl(t => ({
+                                          ...t,
+                                          dsl: {
+                                            ...t.dsl,
+                                            sections: (t.dsl.sections || []).map(s =>
+                                              s.id === sec.id ? { ...s, title: e.target.value } : s
+                                            ),
+                                          },
+                                        }))
+                                      }
+                                      className={`flex-1 bg-transparent text-[11px] focus:outline-none ${
+                                        sec.visible ? "text-black" : "text-[#A9A9A9] line-through"
+                                      }`}
+                                    />
+                                    <button
+                                      type="button"
+                                      onClick={() =>
+                                        patchActiveTemplateDsl(t => ({
+                                          ...t,
+                                          dsl: {
+                                            ...t.dsl,
+                                            sections: (t.dsl.sections || []).map(s =>
+                                              s.id === sec.id ? { ...s, visible: !s.visible } : s
+                                            ),
+                                          },
+                                        }))
+                                      }
+                                      className="p-1 text-[#757575] hover:text-black"
+                                      aria-label="섹션 노출 전환"
+                                    >
+                                      {sec.visible ? <Eye size={11} /> : <EyeOff size={11} />}
+                                    </button>
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+
+                        {/* Layer direct editor for layers mode (greeting cards / posters) */}
+                        {activeTemplate.dsl.renderMode === "layers" &&
+                          Array.isArray(activeTemplate.dsl.layers) && (
+                            <div className="space-y-1.5">
+                              <div className="font-mono-tabular text-[9px] text-[#A9A9A9]">
+                                TEXT LAYERS (문구 · 글자 크기 직접 수정)
+                              </div>
+                              <div className="space-y-2">
+                                {activeTemplate.dsl.layers.map(layer => (
+                                  <div
+                                    key={layer.id}
+                                    className="space-y-1 border border-[#E8E8E8] bg-[#FAFAFA] p-2 text-[11px]"
+                                  >
+                                    <div className="flex items-center justify-between font-mono-tabular text-[9px] text-[#757575]">
+                                      <span>{layer.kind.toUpperCase()}</span>
+                                      <label className="inline-flex items-center gap-1">
+                                        SIZE
+                                        <input
+                                          type="number"
+                                          min={10}
+                                          max={56}
+                                          value={layer.style?.fontSize || 15}
+                                          onChange={e =>
+                                            patchActiveTemplateDsl(t => ({
+                                              ...t,
+                                              dsl: {
+                                                ...t.dsl,
+                                                layers: (t.dsl.layers || []).map(l =>
+                                                  l.id === layer.id
+                                                    ? {
+                                                        ...l,
+                                                        style: {
+                                                          ...(l.style || {}),
+                                                          fontSize: Number(e.target.value) || 15,
+                                                        },
+                                                      }
+                                                    : l
+                                                ),
+                                              },
+                                            }))
+                                          }
+                                          className="w-12 border border-[#D1D1D1] bg-white px-1 py-0.5 text-center text-[10px]"
+                                        />
+                                      </label>
+                                    </div>
+                                    <textarea
+                                      rows={2}
+                                      value={layer.content}
+                                      onChange={e =>
+                                        patchActiveTemplateDsl(t => ({
+                                          ...t,
+                                          dsl: {
+                                            ...t.dsl,
+                                            layers: (t.dsl.layers || []).map(l =>
+                                              l.id === layer.id
+                                                ? { ...l, content: e.target.value }
+                                                : l
+                                            ),
+                                          },
+                                        }))
+                                      }
+                                      className="w-full border border-[#E8E8E8] bg-white p-1.5 text-[11px] text-black focus:border-black focus:outline-none"
+                                    />
+                                  </div>
+                                ))}
+                              </div>
+                            </div>
+                          )}
+                      </motion.div>
+                    )}
+                  </AnimatePresence>
+                </div>
 
                 {/* Export & Kakao Queue */}
                 <div className="space-y-2.5 border-t border-[#E8E8E8] pt-4">
