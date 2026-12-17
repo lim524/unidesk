@@ -1,4 +1,5 @@
 import dayjs from "dayjs";
+import { getDefaultBlockConfig } from "../blocks/academy-blocks";
 import type {
   AcademyClass,
   AcademySettings,
@@ -31,6 +32,7 @@ export function createInitialSeedState(): UnideskState {
       name: "기본형 일일 학습 리포트 (코스매스형)",
       description: "오늘 수업 한눈에 · 과제/오답 링 점검 · 최근 테스트 성취도 그래프 · 진도 표 · 선생님 일일 코멘트",
       category: "student_report",
+      syncWithAcademyBlocks: true,
       updatedAt: today,
       dsl: {
         schemaVersion: 2,
@@ -600,6 +602,7 @@ export function createInitialSeedState(): UnideskState {
     directorName: "김원장",
     contactPhone: "02-555-0192",
     accentColorId: "monochrome",
+    blockConfig: getDefaultBlockConfig("math_intensive"),
     aiPersonaPrompt:
       "학부모님께는 따뜻하고 신뢰감 있는 정중한 어조로, 선생님께는 간결하고 바로 실행 가능한 실무 브리핑 어조로 응답하세요.",
     autonomyMode: "standard",

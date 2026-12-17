@@ -1,7 +1,17 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiJson, callNanoBananaVisual } from "@/core/ai/model-router";
 import { requireApiAccess } from "@/core/server/api-guard";
-import type { TemplateCategory, UniversalTemplate, UniversalTemplateDSL } from "@/core/types";
+import {
+  buildReportSectionsForBlocks,
+  normalizeBlockConfig,
+  summarizeBlockConfigForAi,
+} from "@/core/blocks/academy-blocks";
+import type {
+  AcademyBlockConfig,
+  TemplateCategory,
+  UniversalTemplate,
+  UniversalTemplateDSL,
+} from "@/core/types";
 
 export const maxDuration = 60;
 
@@ -9,6 +19,7 @@ interface FromReferenceRequest {
   prompt: string;
   category: TemplateCategory;
   academyName?: string;
+  blockConfig?: AcademyBlockConfig;
   imageBase64?: string;
   imageMimeType?: string;
   filename?: string;
@@ -242,16 +253,7 @@ function buildSmartReferenceFallback(req: FromReferenceRequest): {
                 { id: "s3", type: "custom_kv_grid", title: "적중률 및 전략", colSpan: 12, visible: true, customFieldKeys: ["hit_rate", "strategy_tip"] },
                 { id: "s4", type: "footer_notice", title: "푸터", colSpan: 12, visible: true },
               ]
-            : [
-                { id: "s1", type: "hero_header", title: "헤더", colSpan: 12, visible: true },
-                { id: "s2", type: "kpi_strip", title: "핵심 학습 지표", colSpan: 12, visible: true },
-                { id: "s3", type: "score_chart", title: "시험 성적 추이", colSpan: 6, visible: true },
-                { id: "s4", type: "wrong_clinic", title: "오답 클리닉", colSpan: 6, visible: true },
-                { id: "s5", type: "progress_tracker", title: "교재 진도 현황", colSpan: 12, visible: true },
-                { id: "s6", type: "custom_kv_grid", title: "참조 양식 맞춤 항목", colSpan: 12, visible: true, customFieldKeys: ["focus_rating", "key_highlight", "next_goal"] },
-                { id: "s7", type: "feedback_box", title: "선생님 맞춤 총평", colSpan: 12, visible: true },
-                { id: "s8", type: "footer_notice", title: "하단 안내", colSpan: 12, visible: true },
-              ],
+            : buildReportSectionsForBlocks(req.blockConfig),
       };
 
   return {
@@ -260,6 +262,7 @@ function buildSmartReferenceFallback(req: FromReferenceRequest): {
       name: `${req.filename ? `[참조] ${req.filename.replace(/\.[^.]+$/, "").slice(0, 16)}` : "AI 참조 제작 템플릿"}`,
       description: req.prompt || "참조 이미지의 레이아웃·색감·구조를 분해하여 생성한 재사용 템플릿",
       category: req.category,
+      syncWithAcademyBlocks: req.category === "student_report",
       dsl,
       selfCritiqueNote:
         "Visual Self-Critique 완료: 텍스트 영역 가독성 대비(WCAG AA 이상) 확보, 모바일 카톡 열람 폭(640~680px) 정렬 및 여백 자동 보정 적용.",
@@ -285,7 +288,12 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: "올바른 요청 형식이 필요합니다." }, { status: 400 });
   }
 
-  // Step 1: Gemini 4 Vision decomposition -> UniversalTemplateDSL + text-free visual asset prompt
+  const isStudentReport = body.category === "student_report";
+  const blockPolicyInstruction = isStudentReport
+    ? `\n4) [중요 — 학원 공통 블록 자동 반영] 이 템플릿은 '학습 리포트(student_report)'입니다. 참조 디자인의 색감·타이포·분위기는 살리되, 데이터 섹션(sections)은 반드시 아래 학원 활성 블록에 맞춰 구성하고 비활성/내부전용 블록 섹션은 제외하세요.\n   - ${summarizeBlockConfigForAi(normalizeBlockConfig(body.blockConfig))}\n   - 사용 가능 섹션 타입: hero_header, kpi_strip, wrong_clinic, data_chart, progress_tracker, academy_blocks_summary, custom_kv_grid, feedback_box, footer_notice`
+    : `\n4) [중요 — 비보고서 카테고리] 이 템플릿은 학습 리포트가 아닌 '${body.category}' 문서입니다. 학생 출결·오답·성적 블록은 넣지 말고, 학원 브랜딩과 안내/인사/분석 본문 중심으로 깔끔하게 구성하세요.`;
+
+  // Step 1: Vision decomposition -> UniversalTemplateDSL + text-free visual asset prompt
   const aiRes = await callGeminiJson<{
     name?: string;
     description?: string;
@@ -294,11 +302,11 @@ export async function POST(req: NextRequest) {
     dsl?: UniversalTemplateDSL;
   }>({
     task: "vision_extract",
-    systemInstruction: `당신은 학원 디자인 템플릿 아키텍트(Gemini 4 Vision)입니다.
+    systemInstruction: `당신은 학원 디자인 템플릿 아키텍트입니다.
 사용자가 업로드한 참조 이미지와 요청(카테고리: ${body.category})을 분석하여:
 1) 텍스트/데이터 영역과 배경/일러스트 영역을 분리하고
-2) 재사용 가능한 UniversalTemplateDSL JSON과 Nano Banana 3용 텍스트-프리 배경/일러스트 프롬프트(visualAssetPrompt)를 생성하세요.
-3) 한국어 가독성과 모바일 카톡 열람 비율을 고려한 Visual Self-Critique 보정 메모(selfCritiqueNote)를 포함하세요.
+2) 재사용 가능한 UniversalTemplateDSL JSON과 텍스트-프리 배경/일러스트 프롬프트(visualAssetPrompt)를 생성하세요.
+3) 한국어 가독성과 모바일 카톡 열람 비율을 고려한 Visual Self-Critique 보정 메모(selfCritiqueNote)를 포함하세요.${blockPolicyInstruction}
 
 반드시 아래 JSON 구조로 반환하세요:
 {
@@ -370,6 +378,7 @@ export async function POST(req: NextRequest) {
     name: aiRes.data.name || fallback.template.name,
     description: aiRes.data.description || fallback.template.description,
     category: body.category,
+    syncWithAcademyBlocks: isStudentReport,
     dsl: mergedDsl,
     selfCritiqueNote: aiRes.data.selfCritiqueNote || fallback.critiqueNote,
     updatedAt: new Date().toISOString().slice(0, 10),

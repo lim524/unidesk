@@ -2,6 +2,47 @@ import type { AccentPresetId } from "../theme/accent-presets";
 
 export type AttendanceStatus = "" | "출석" | "지각" | "결석" | "조퇴";
 export type HomeworkStatus = "" | "O" | "△" | "X";
+export type AttitudeStatus = "" | "상" | "중" | "하";
+export type VocabStatus = "" | "통과" | "재시" | "미응시";
+
+export type BuiltInBlockId =
+  | "attendance"
+  | "homework"
+  | "wrong_clinic"
+  | "exam"
+  | "progress"
+  | "attitude"
+  | "vocab"
+  | "comment";
+
+export type AcademyPresetId =
+  | "math_intensive"
+  | "english_drill"
+  | "elementary_care"
+  | "minimal"
+  | "custom";
+
+export interface AcademyBlockEntry {
+  id: BuiltInBlockId;
+  enabled: boolean;
+  showInReport: boolean;
+}
+
+export interface CustomAcademyBlock {
+  id: string;
+  label: string;
+  type: "text" | "number" | "check";
+  unit?: string;
+  placeholder?: string;
+  enabled: boolean;
+  showInReport: boolean;
+}
+
+export interface AcademyBlockConfig {
+  presetId: AcademyPresetId;
+  blocks: AcademyBlockEntry[];
+  customBlocks: CustomAcademyBlock[];
+}
 
 export interface AcademyClass {
   id: string;
@@ -48,6 +89,9 @@ export interface DailyLearningRecord {
   completedPage: number;
   totalPages: number;
   memo: string;
+  attitude?: AttitudeStatus;
+  vocabStatus?: VocabStatus;
+  customBlockValues?: Record<string, string | number | boolean>;
 }
 
 // ---------- Universal Template Engine (Reports, Exam Analysis, Notices, Greetings) ----------
@@ -82,6 +126,7 @@ export type BlockType =
   | "score_chart"
   | "progress_tracker"
   | "wrong_clinic"
+  | "academy_blocks_summary"
   | "exam_dna"
   | "custom_kv_grid"
   | "feedback_box"
@@ -191,6 +236,8 @@ export interface UniversalTemplate {
   name: string;
   description: string;
   category: TemplateCategory;
+  /** When true on student_report templates, sections automatically follow the academy's enabled blocks. */
+  syncWithAcademyBlocks?: boolean;
   sourceReferenceUrl?: string;
   dsl: UniversalTemplateDSL;
   selfCritiqueNote?: string;
@@ -325,6 +372,9 @@ export type AiActionPayload =
       nextHomework?: string;
       completedPage?: number;
       memo?: string;
+      attitude?: AttitudeStatus;
+      vocabStatus?: VocabStatus;
+      customBlockValues?: Record<string, string | number | boolean>;
     }
   | {
       type: "patch_template_dsl";
@@ -408,6 +458,20 @@ export type AiActionPayload =
         parentPhone?: string;
         aiMemo?: string;
       }>;
+    }
+  | {
+      type: "update_academy_blocks";
+      presetId?: Exclude<AcademyPresetId, "custom">;
+      enableBlocks?: BuiltInBlockId[];
+      disableBlocks?: BuiltInBlockId[];
+      reportHideBlocks?: BuiltInBlockId[];
+      reportShowBlocks?: BuiltInBlockId[];
+      addCustomBlock?: {
+        label: string;
+        type?: "text" | "number" | "check";
+        unit?: string;
+        showInReport?: boolean;
+      };
     };
 
 export interface AiActionLogEntry {
@@ -435,6 +499,7 @@ export interface AcademySettings {
   directorName: string;
   contactPhone: string;
   accentColorId?: AccentPresetId;
+  blockConfig?: AcademyBlockConfig;
   aiPersonaPrompt: string;
   autonomyMode: "conservative" | "standard" | "autonomous";
   reasoningModel: string;

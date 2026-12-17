@@ -16,6 +16,12 @@ import {
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { authFetch } from "@/core/auth/auth-fetch";
 import { UniversalTemplateRenderer } from "@/domains/templates/UniversalTemplateRenderer";
+import {
+  BUILT_IN_BLOCK_MAP,
+  getReportVisibleBuiltInBlocks,
+  isBlockShownInReport,
+  normalizeBlockConfig,
+} from "@/core/blocks/academy-blocks";
 import { todayIso } from "@/core/data/seed-data";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
 import type {
@@ -299,6 +305,10 @@ export default function UniversalStudioPage() {
           prompt: refPrompt,
           category: refCategory,
           academyName: state.settings.academyName,
+          blockConfig:
+            refCategory === "student_report"
+              ? normalizeBlockConfig(state.settings.blockConfig)
+              : undefined,
           imageBase64: refImage?.base64,
           imageMimeType: refImage?.mimeType,
           filename: refImage?.name,
@@ -369,6 +379,34 @@ export default function UniversalStudioPage() {
   const activeChartSections = (activeTemplate?.dsl.sections || []).filter(
     s => s.type === "data_chart" || s.type === "score_chart"
   );
+  const blockConfig = useMemo(
+    () => normalizeBlockConfig(state.settings.blockConfig),
+    [state.settings.blockConfig]
+  );
+  const reportBlockLabels = useMemo(
+    () =>
+      getReportVisibleBuiltInBlocks(blockConfig)
+        .map(b => BUILT_IN_BLOCK_MAP[b.id].label)
+        .join("·"),
+    [blockConfig]
+  );
+  const filteredGraphPresets = useMemo(() => {
+    if (
+      activeTemplate?.category !== "student_report" ||
+      activeTemplate?.syncWithAcademyBlocks === false
+    ) {
+      return GRAPH_PRESETS;
+    }
+    const matched = GRAPH_PRESETS.filter(gp => {
+      if (gp.source === "exams") return isBlockShownInReport(blockConfig, "exam");
+      if (gp.source === "wrong_rate") return isBlockShownInReport(blockConfig, "wrong_clinic");
+      if (gp.source === "homework") return isBlockShownInReport(blockConfig, "homework");
+      if (gp.source === "attendance") return isBlockShownInReport(blockConfig, "attendance");
+      if (gp.source === "progress") return isBlockShownInReport(blockConfig, "progress");
+      return true;
+    });
+    return matched.length > 0 ? matched : GRAPH_PRESETS;
+  }, [activeTemplate?.category, activeTemplate?.syncWithAcademyBlocks, blockConfig]);
 
   return (
     <div className="space-y-6">
@@ -764,6 +802,35 @@ export default function UniversalStudioPage() {
                   })}
 
                   {activeTemplate.category === "student_report" && (
+                    <div className="flex items-center justify-between border border-[#E8E8E8] bg-[#FAFAFA] px-3 py-2 text-[11px]">
+                      <div className="min-w-0 pr-2">
+                        <div className="font-semibold text-black">학원 공통 블록 자동 동기화</div>
+                        <div className="truncate text-[10px] text-[#757575]">
+                          {activeTemplate.syncWithAcademyBlocks !== false
+                            ? `현재 노출: ${reportBlockLabels || "기본 구성"}`
+                            : "고정됨 — 학원 설정이 바뀌어도 이 양식 유지"}
+                        </div>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() =>
+                          saveTemplateDirect({
+                            ...activeTemplate,
+                            syncWithAcademyBlocks: activeTemplate.syncWithAcademyBlocks === false,
+                          })
+                        }
+                        className={`shrink-0 border px-2.5 py-1 font-mono-tabular text-[10px] font-medium transition-colors ${
+                          activeTemplate.syncWithAcademyBlocks !== false
+                            ? "border-accent bg-accent text-accent-fg"
+                            : "border-[#D1D1D1] bg-white text-[#757575] hover:border-black hover:text-black"
+                        }`}
+                      >
+                        {activeTemplate.syncWithAcademyBlocks !== false ? "SYNC ON" : "LOCKED"}
+                      </button>
+                    </div>
+                  )}
+
+                  {activeTemplate.category === "student_report" && (
                     <div>
                       <div className="flex items-center justify-between">
                         <label className="text-[11px] font-medium text-[#757575]">
@@ -776,9 +843,9 @@ export default function UniversalStudioPage() {
                             void sendCopilotPrompt(
                               `${
                                 isBulkMode ? selectedClassName : previewStudent?.name
-                              } 학생의 출결·성적·진도와 필수 키워드(${String(
+                              } 학생의 현재 학원 활성 항목(${reportBlockLabels || "출결·진도"})과 필수 키워드(${String(
                                 activeCustomValues.must_include || ""
-                              )})를 반영해 다정한 리포트 총평을 써줘`
+                              )})만 반영해 다정한 리포트 총평을 써줘`
                             );
                           }}
                           className="font-mono-tabular text-[10px] font-semibold text-accent hover:underline"
@@ -808,9 +875,9 @@ export default function UniversalStudioPage() {
                       </span>
                     </div>
 
-                    {/* Quick 1-click add graph pills */}
+                    {/* Quick 1-click add graph pills (aligned with academy blocks) */}
                     <div className="flex flex-wrap gap-1.5">
-                      {GRAPH_PRESETS.map(gp => (
+                      {filteredGraphPresets.map(gp => (
                         <button
                           key={gp.id}
                           type="button"
@@ -1016,6 +1083,7 @@ export default function UniversalStudioPage() {
                       customValues={activeCustomValues}
                       aiFeedback={activeFeedback}
                       academyName={state.settings.academyName}
+                      blockConfig={blockConfig}
                     />
                   </div>
                 </div>

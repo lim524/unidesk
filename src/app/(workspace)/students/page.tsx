@@ -3,14 +3,28 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowUpRight, ChevronDown } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, SlidersHorizontal } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { todayIso } from "@/core/data/seed-data";
+import {
+  BUILT_IN_BLOCK_MAP,
+  getEnabledBuiltInBlocks,
+  getEnabledCustomBlocks,
+  isBlockEnabled,
+  normalizeBlockConfig,
+} from "@/core/blocks/academy-blocks";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
-import type { AttendanceStatus, HomeworkStatus } from "@/core/types";
+import type {
+  AttendanceStatus,
+  AttitudeStatus,
+  HomeworkStatus,
+  VocabStatus,
+} from "@/core/types";
 
 const ATT_CYCLE: AttendanceStatus[] = ["", "출석", "지각", "결석", "조퇴"];
 const HW_CYCLE: HomeworkStatus[] = ["", "O", "△", "X"];
+const ATTITUDE_CYCLE: AttitudeStatus[] = ["", "상", "중", "하"];
+const VOCAB_CYCLE: VocabStatus[] = ["", "통과", "재시", "미응시"];
 
 export default function UnifiedStudentsPage() {
   const {
@@ -81,6 +95,28 @@ export default function UnifiedStudentsPage() {
     upsertDailyDirect(studentId, { homework: next });
   }
 
+  function cycleAttitude(studentId: string, current: AttitudeStatus) {
+    const next = ATTITUDE_CYCLE[(ATTITUDE_CYCLE.indexOf(current) + 1) % ATTITUDE_CYCLE.length];
+    upsertDailyDirect(studentId, { attitude: next });
+  }
+
+  function cycleVocab(studentId: string, current: VocabStatus) {
+    const next = VOCAB_CYCLE[(VOCAB_CYCLE.indexOf(current) + 1) % VOCAB_CYCLE.length];
+    upsertDailyDirect(studentId, { vocabStatus: next });
+  }
+
+  const blockConfig = useMemo(
+    () => normalizeBlockConfig(state.settings.blockConfig),
+    [state.settings.blockConfig]
+  );
+  const enabledBuiltIn = useMemo(() => getEnabledBuiltInBlocks(blockConfig), [blockConfig]);
+  const enabledCustom = useMemo(() => getEnabledCustomBlocks(blockConfig), [blockConfig]);
+  const totalColCount = 2 + enabledBuiltIn.length + enabledCustom.length;
+  const wrongClinicEnabled = isBlockEnabled(blockConfig, "wrong_clinic");
+  const progressEnabled = isBlockEnabled(blockConfig, "progress");
+  const commentEnabled = isBlockEnabled(blockConfig, "comment");
+  const examEnabled = isBlockEnabled(blockConfig, "exam");
+
   async function handleAiBatch(e: React.FormEvent) {
     e.preventDefault();
     if (!aiLine.trim() || copilotBusy) return;
@@ -130,6 +166,12 @@ export default function UnifiedStudentsPage() {
           </h1>
         </div>
         <div className="flex items-center gap-4 text-xs">
+          <Link
+            href="/settings#blocks"
+            className="inline-flex items-center gap-1 text-[#757575] transition-colors hover:text-black"
+          >
+            <SlidersHorizontal size={12} /> 블록 구성
+          </Link>
           <button
             type="button"
             onClick={() => setShowAddModal(v => (v === "class" ? null : "class"))}
@@ -289,24 +331,43 @@ export default function UnifiedStudentsPage() {
         />
       </div>
 
-      {/* Hairline Unified Student Table */}
+      {/* Hairline Unified Student Table (Columns dynamically follow Academy Block Config) */}
       <div className="overflow-x-auto border-t border-[#E8E8E8]">
-        <table className="w-full min-w-[780px] border-collapse text-left text-xs">
+        <table className="w-full min-w-[680px] border-collapse text-left text-xs">
           <thead>
             <tr className="border-b border-[#E8E8E8] font-mono-tabular text-[10px] tracking-[0.06em] text-[#A9A9A9] uppercase">
               <th className="py-3 pr-3">Student</th>
-              <th className="px-3 py-3 text-center">Att.</th>
-              <th className="px-3 py-3 text-center">HW</th>
-              <th className="px-3 py-3">Wrong Clinic</th>
-              <th className="px-3 py-3">Latest Exam</th>
-              <th className="px-3 py-3">Progress</th>
+              {enabledBuiltIn.map(b => {
+                const meta = BUILT_IN_BLOCK_MAP[b.id];
+                const centered =
+                  b.id === "attendance" ||
+                  b.id === "homework" ||
+                  b.id === "attitude" ||
+                  b.id === "vocab";
+                return (
+                  <th
+                    key={b.id}
+                    className={`px-3 py-3 ${centered ? "text-center" : ""}`}
+                  >
+                    {meta.shortLabel}
+                  </th>
+                );
+              })}
+              {enabledCustom.map(cb => (
+                <th
+                  key={cb.id}
+                  className={`px-3 py-3 ${cb.type === "check" ? "text-center" : ""}`}
+                >
+                  {cb.label}
+                </th>
+              ))}
               <th className="py-3 pl-3 text-right">Action</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E8E8E8]">
             {filteredStudents.length === 0 && (
               <tr>
-                <td colSpan={7} className="py-14 text-center text-xs text-[#757575]">
+                <td colSpan={totalColCount} className="py-14 text-center text-xs text-[#757575]">
                   등록된 학생이 없습니다. 우측 <strong className="text-black">AI 코파일럿</strong>에 엑셀·한글·워드·PDF·사진
                   파일을 올리거나 직접 등록해 주세요.
                 </td>
@@ -316,6 +377,8 @@ export default function UnifiedStudentsPage() {
               const rec = recordMap.get(stu.id);
               const att = rec?.attendance || "";
               const hw = rec?.homework || "";
+              const attitude = rec?.attitude || "";
+              const vocabStatus = rec?.vocabStatus || "";
               const latestExam = rec?.exams?.[rec.exams.length - 1];
               const pct =
                 rec && rec.totalPages > 0
@@ -351,112 +414,255 @@ export default function UnifiedStudentsPage() {
                       </button>
                     </td>
 
-                    <td className="px-3 py-3.5 text-center">
-                      <button
-                        type="button"
-                        onClick={() => cycleAttendance(stu.id, att)}
-                        className={`min-w-[46px] border px-2 py-0.5 text-[11px] font-medium transition-colors ${
-                          att === "출석"
-                            ? "border-black bg-black text-white"
-                            : att === "지각" || att === "결석"
-                              ? "border-accent text-accent"
-                              : att === "조퇴"
-                                ? "border-black text-black"
-                                : "border-[#E8E8E8] text-[#A9A9A9] hover:border-black"
-                        }`}
-                      >
-                        {att || "—"}
-                      </button>
-                    </td>
+                    {enabledBuiltIn.map(b => {
+                      if (b.id === "attendance") {
+                        return (
+                          <td key={b.id} className="px-3 py-3.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() => cycleAttendance(stu.id, att)}
+                              className={`min-w-[46px] border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                att === "출석"
+                                  ? "border-black bg-black text-white"
+                                  : att === "지각" || att === "결석"
+                                    ? "border-accent text-accent"
+                                    : att === "조퇴"
+                                      ? "border-black text-black"
+                                      : "border-[#E8E8E8] text-[#A9A9A9] hover:border-black"
+                              }`}
+                            >
+                              {att || "—"}
+                            </button>
+                          </td>
+                        );
+                      }
 
-                    <td className="px-3 py-3.5 text-center">
-                      <button
-                        type="button"
-                        onClick={() => cycleHomework(stu.id, hw)}
-                        className={`w-8 border py-0.5 font-mono-tabular text-[11px] font-semibold transition-colors ${
-                          hw === "O"
-                            ? "border-black bg-black text-white"
-                            : hw === "△" || hw === "X"
-                              ? "border-accent text-accent"
-                              : "border-[#E8E8E8] text-[#A9A9A9] hover:border-black"
-                        }`}
-                      >
-                        {hw || "—"}
-                      </button>
-                    </td>
+                      if (b.id === "homework") {
+                        return (
+                          <td key={b.id} className="px-3 py-3.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() => cycleHomework(stu.id, hw)}
+                              className={`w-8 border py-0.5 font-mono-tabular text-[11px] font-semibold transition-colors ${
+                                hw === "O"
+                                  ? "border-black bg-black text-white"
+                                  : hw === "△" || hw === "X"
+                                    ? "border-accent text-accent"
+                                    : "border-[#E8E8E8] text-[#A9A9A9] hover:border-black"
+                              }`}
+                            >
+                              {hw || "—"}
+                            </button>
+                          </td>
+                        );
+                      }
 
-                    <td className="px-3 py-3.5">
-                      {rec && rec.totalWrong > 0 ? (
-                        <div className="flex items-center gap-2">
-                          <button
-                            type="button"
-                            onClick={() =>
-                              upsertDailyDirect(stu.id, {
-                                wrongCompleted: !rec.wrongCompleted,
-                                correctedCount: !rec.wrongCompleted ? rec.totalWrong : rec.correctedCount,
-                              })
-                            }
-                            className={`font-mono-tabular text-[11px] underline underline-offset-4 ${
-                              rec.wrongCompleted ? "text-[#757575]" : "font-semibold text-accent"
-                            }`}
-                          >
-                            {rec.wrongCompleted
-                              ? "DONE"
-                              : `${rec.correctedCount}/${rec.totalWrong}`}
-                          </button>
-                          {rec.wrongUnits[0] && (
-                            <span className="max-w-[120px] truncate text-[11px] text-[#757575]">
-                              {rec.wrongUnits[0]}
-                            </span>
-                          )}
-                        </div>
-                      ) : (
-                        <span className="text-[#A9A9A9]">—</span>
-                      )}
-                    </td>
+                      if (b.id === "wrong_clinic") {
+                        return (
+                          <td key={b.id} className="px-3 py-3.5">
+                            {rec && rec.totalWrong > 0 ? (
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    upsertDailyDirect(stu.id, {
+                                      wrongCompleted: !rec.wrongCompleted,
+                                      correctedCount: !rec.wrongCompleted
+                                        ? rec.totalWrong
+                                        : rec.correctedCount,
+                                    })
+                                  }
+                                  className={`font-mono-tabular text-[11px] underline underline-offset-4 ${
+                                    rec.wrongCompleted ? "text-[#757575]" : "font-semibold text-accent"
+                                  }`}
+                                >
+                                  {rec.wrongCompleted
+                                    ? "DONE"
+                                    : `${rec.correctedCount}/${rec.totalWrong}`}
+                                </button>
+                                {rec.wrongUnits[0] && (
+                                  <span className="max-w-[120px] truncate text-[11px] text-[#757575]">
+                                    {rec.wrongUnits[0]}
+                                  </span>
+                                )}
+                              </div>
+                            ) : (
+                              <span className="text-[#A9A9A9]">—</span>
+                            )}
+                          </td>
+                        );
+                      }
 
-                    <td className="px-3 py-3.5 font-mono-tabular">
-                      {latestExam ? (
-                        <div>
-                          <span className="font-semibold text-black">
-                            {latestExam.score}/{latestExam.maxScore}
-                          </span>
-                          <div className="font-sans text-[10px] text-[#757575]">{latestExam.name}</div>
-                        </div>
-                      ) : (
-                        <span className="text-[#A9A9A9]">—</span>
-                      )}
-                    </td>
+                      if (b.id === "exam") {
+                        return (
+                          <td key={b.id} className="px-3 py-3.5 font-mono-tabular">
+                            {latestExam ? (
+                              <div>
+                                <span className="font-semibold text-black">
+                                  {latestExam.score}/{latestExam.maxScore}
+                                </span>
+                                <div className="font-sans text-[10px] text-[#757575]">
+                                  {latestExam.name}
+                                </div>
+                              </div>
+                            ) : (
+                              <span className="text-[#A9A9A9]">—</span>
+                            )}
+                          </td>
+                        );
+                      }
 
-                    <td className="px-3 py-3.5">
-                      <div className="max-w-[190px]">
-                        <div className="flex items-center justify-between text-[11px]">
-                          <span className="truncate font-medium text-black">
-                            {rec?.bookTitle || "교재 미지정"}
-                          </span>
-                          <span className="font-mono-tabular text-[10px] text-accent">{pct}%</span>
-                        </div>
-                        <div className="mt-1 h-[2px] w-full bg-[#E8E8E8]">
-                          <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
-                        </div>
-                        <div className="mt-1 truncate text-[10px] text-[#757575]">
-                          {rec?.progressScope || "오늘 진도 미입력"}
-                        </div>
-                      </div>
-                    </td>
+                      if (b.id === "progress") {
+                        return (
+                          <td key={b.id} className="px-3 py-3.5">
+                            <div className="max-w-[190px]">
+                              <div className="flex items-center justify-between text-[11px]">
+                                <span className="truncate font-medium text-black">
+                                  {rec?.bookTitle || "교재 미지정"}
+                                </span>
+                                <span className="font-mono-tabular text-[10px] text-accent">
+                                  {pct}%
+                                </span>
+                              </div>
+                              <div className="mt-1 h-[2px] w-full bg-[#E8E8E8]">
+                                <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
+                              </div>
+                              <div className="mt-1 truncate text-[10px] text-[#757575]">
+                                {rec?.progressScope || "오늘 진도 미입력"}
+                              </div>
+                            </div>
+                          </td>
+                        );
+                      }
+
+                      if (b.id === "attitude") {
+                        return (
+                          <td key={b.id} className="px-3 py-3.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() => cycleAttitude(stu.id, attitude)}
+                              className={`min-w-[36px] border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                attitude === "상"
+                                  ? "border-black bg-black text-white"
+                                  : attitude === "중"
+                                    ? "border-black text-black"
+                                    : attitude === "하"
+                                      ? "border-accent text-accent"
+                                      : "border-[#E8E8E8] text-[#A9A9A9] hover:border-black"
+                              }`}
+                            >
+                              {attitude || "—"}
+                            </button>
+                          </td>
+                        );
+                      }
+
+                      if (b.id === "vocab") {
+                        return (
+                          <td key={b.id} className="px-3 py-3.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() => cycleVocab(stu.id, vocabStatus)}
+                              className={`min-w-[46px] border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                                vocabStatus === "통과"
+                                  ? "border-black bg-black text-white"
+                                  : vocabStatus === "재시" || vocabStatus === "미응시"
+                                    ? "border-accent text-accent"
+                                    : "border-[#E8E8E8] text-[#A9A9A9] hover:border-black"
+                              }`}
+                            >
+                              {vocabStatus || "—"}
+                            </button>
+                          </td>
+                        );
+                      }
+
+                      if (b.id === "comment") {
+                        return (
+                          <td key={b.id} className="max-w-[180px] px-3 py-3.5">
+                            <button
+                              type="button"
+                              onClick={() => setExpandedStudentId(isExpanded ? null : stu.id)}
+                              className="max-w-full truncate text-left text-[11px] text-[#555555] hover:text-black"
+                            >
+                              {rec?.memo || <span className="text-[#A9A9A9]">메모 입력…</span>}
+                            </button>
+                          </td>
+                        );
+                      }
+
+                      return null;
+                    })}
+
+                    {enabledCustom.map(cb => {
+                      const val = rec?.customBlockValues?.[cb.id];
+                      if (cb.type === "check") {
+                        const checked = Boolean(val);
+                        return (
+                          <td key={cb.id} className="px-3 py-3.5 text-center">
+                            <button
+                              type="button"
+                              onClick={() =>
+                                upsertDailyDirect(stu.id, {
+                                  customBlockValues: { [cb.id]: !checked },
+                                })
+                              }
+                              className={`inline-flex h-6 w-6 items-center justify-center border transition-colors ${
+                                checked
+                                  ? "border-black bg-black text-white"
+                                  : "border-[#E8E8E8] text-[#A9A9A9] hover:border-black"
+                              }`}
+                            >
+                              {checked ? <Check size={11} strokeWidth={2.5} /> : "—"}
+                            </button>
+                          </td>
+                        );
+                      }
+                      return (
+                        <td key={cb.id} className="px-3 py-3.5">
+                          <div className="flex items-center gap-1">
+                            <input
+                              type={cb.type === "number" ? "number" : "text"}
+                              value={val === undefined || val === null ? "" : String(val)}
+                              onChange={e =>
+                                upsertDailyDirect(stu.id, {
+                                  customBlockValues: {
+                                    [cb.id]:
+                                      cb.type === "number"
+                                        ? e.target.value === ""
+                                          ? ""
+                                          : Number(e.target.value)
+                                        : e.target.value,
+                                  },
+                                })
+                              }
+                              placeholder="—"
+                              className="w-20 border-b border-transparent bg-transparent py-0.5 text-xs text-black placeholder:text-[#A9A9A9] focus:border-black focus:outline-none"
+                            />
+                            {cb.unit && (
+                              <span className="font-mono-tabular text-[10px] text-[#A9A9A9]">
+                                {cb.unit}
+                              </span>
+                            )}
+                          </div>
+                        </td>
+                      );
+                    })}
 
                     <td className="py-3.5 pl-3 text-right">
                       <div className="inline-flex items-center gap-3 text-[11px]">
-                        <button
-                          type="button"
-                          onClick={() => {
-                            setCopilotOpen(true);
-                            void sendCopilotPrompt(`${stu.name} 오답 단원으로 쌍둥이 2문제 만들어줘`);
-                          }}
-                          className="text-[#757575] transition-colors hover:text-accent"
-                        >
-                          클리닉
-                        </button>
+                        {wrongClinicEnabled && (
+                          <button
+                            type="button"
+                            onClick={() => {
+                              setCopilotOpen(true);
+                              void sendCopilotPrompt(`${stu.name} 오답 단원으로 쌍둥이 2문제 만들어줘`);
+                            }}
+                            className="text-[#757575] transition-colors hover:text-accent"
+                          >
+                            클리닉
+                          </button>
+                        )}
                         <Link
                           href={`/studio?studentId=${stu.id}`}
                           className="inline-flex items-center gap-0.5 font-medium text-black transition-colors hover:text-accent"
@@ -469,48 +675,125 @@ export default function UnifiedStudentsPage() {
 
                   {isExpanded && (
                     <tr className="bg-[#FAFAFA]">
-                      <td colSpan={7} className="px-6 py-4">
+                      <td colSpan={totalColCount} className="px-6 py-4">
                         <div className="grid gap-4 sm:grid-cols-4">
+                          {progressEnabled && (
+                            <>
+                              <div>
+                                <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
+                                  TODAY SCOPE
+                                </label>
+                                <input
+                                  type="text"
+                                  value={rec?.progressScope || ""}
+                                  onChange={e =>
+                                    upsertDailyDirect(stu.id, { progressScope: e.target.value })
+                                  }
+                                  placeholder="p.64~72 이차함수"
+                                  className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs focus:border-black focus:outline-none"
+                                />
+                              </div>
+                              <div>
+                                <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
+                                  NEXT HOMEWORK
+                                </label>
+                                <input
+                                  type="text"
+                                  value={rec?.nextHomework || ""}
+                                  onChange={e =>
+                                    upsertDailyDirect(stu.id, { nextHomework: e.target.value })
+                                  }
+                                  placeholder="p.73~78 짝수번"
+                                  className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs focus:border-black focus:outline-none"
+                                />
+                              </div>
+                              <div>
+                                <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
+                                  COMPLETED PAGE
+                                </label>
+                                <input
+                                  type="number"
+                                  value={rec?.completedPage ?? 0}
+                                  onChange={e =>
+                                    upsertDailyDirect(stu.id, {
+                                      completedPage: Number(e.target.value) || 0,
+                                    })
+                                  }
+                                  className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 font-mono-tabular text-xs focus:border-black focus:outline-none"
+                                />
+                              </div>
+                            </>
+                          )}
+                          {wrongClinicEnabled && (
+                            <div>
+                              <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
+                                WRONG COUNT
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                value={rec?.totalWrong ?? 0}
+                                onChange={e =>
+                                  upsertDailyDirect(stu.id, {
+                                    totalWrong: Math.max(0, Number(e.target.value) || 0),
+                                  })
+                                }
+                                className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 font-mono-tabular text-xs focus:border-black focus:outline-none"
+                              />
+                            </div>
+                          )}
+                          {examEnabled && (
+                            <div>
+                              <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
+                                QUICK EXAM SCORE (오늘 테스트)
+                              </label>
+                              <input
+                                type="number"
+                                min={0}
+                                max={100}
+                                defaultValue={latestExam?.score ?? ""}
+                                onBlur={e => {
+                                  const raw = e.target.value.trim();
+                                  if (!raw) return;
+                                  const score = Number(raw);
+                                  if (Number.isNaN(score)) return;
+                                  const existingExams = rec?.exams || [];
+                                  const nextExams = existingExams.length
+                                    ? existingExams.map((ex, i) =>
+                                        i === existingExams.length - 1 ? { ...ex, score } : ex
+                                      )
+                                    : [
+                                        {
+                                          id: `ex-${crypto.randomUUID().slice(0, 6)}`,
+                                          name: "오늘 테스트",
+                                          score,
+                                          maxScore: 100,
+                                        },
+                                      ];
+                                  upsertDailyDirect(stu.id, { exams: nextExams });
+                                }}
+                                placeholder="예: 88"
+                                className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 font-mono-tabular text-xs focus:border-black focus:outline-none"
+                              />
+                            </div>
+                          )}
+                          {commentEnabled && (
+                            <div className="sm:col-span-2">
+                              <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
+                                DAILY COMMENT / MEMO
+                              </label>
+                              <input
+                                type="text"
+                                value={rec?.memo || ""}
+                                onChange={e => upsertDailyDirect(stu.id, { memo: e.target.value })}
+                                placeholder="오늘 수업 특이사항이나 학부모 전달 메모"
+                                className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs focus:border-black focus:outline-none"
+                              />
+                            </div>
+                          )}
                           <div>
                             <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
-                              TODAY SCOPE
-                            </label>
-                            <input
-                              type="text"
-                              value={rec?.progressScope || ""}
-                              onChange={e => upsertDailyDirect(stu.id, { progressScope: e.target.value })}
-                              placeholder="p.64~72 이차함수"
-                              className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs focus:border-black focus:outline-none"
-                            />
-                          </div>
-                          <div>
-                            <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
-                              NEXT HOMEWORK
-                            </label>
-                            <input
-                              type="text"
-                              value={rec?.nextHomework || ""}
-                              onChange={e => upsertDailyDirect(stu.id, { nextHomework: e.target.value })}
-                              placeholder="p.73~78 짝수번"
-                              className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs focus:border-black focus:outline-none"
-                            />
-                          </div>
-                          <div>
-                            <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
-                              COMPLETED PAGE
-                            </label>
-                            <input
-                              type="number"
-                              value={rec?.completedPage ?? 0}
-                              onChange={e =>
-                                upsertDailyDirect(stu.id, { completedPage: Number(e.target.value) || 0 })
-                              }
-                              className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 font-mono-tabular text-xs focus:border-black focus:outline-none"
-                            />
-                          </div>
-                          <div>
-                            <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
-                              KAKAO RECIPIENT · MEMO
+                              KAKAO RECIPIENT · AI MEMO
                             </label>
                             <div className="mt-1 py-1 text-xs text-[#757575]">
                               {stu.parentKakaoName} · {stu.aiMemo || "메모 없음"}

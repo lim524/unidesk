@@ -4,6 +4,11 @@ import React, { createContext, useCallback, useContext, useEffect, useRef, useSt
 import { createInitialSeedState, todayIso } from "../data/seed-data";
 import { authFetch } from "../auth/auth-fetch";
 import { applyAccentPreset, DEFAULT_ACCENT_ID } from "../theme/accent-presets";
+import {
+  ACADEMY_PRESETS,
+  getDefaultBlockConfig,
+  normalizeBlockConfig,
+} from "../blocks/academy-blocks";
 import type {
   AcademySettings,
   AiActionLogEntry,
@@ -165,6 +170,16 @@ function summarizeAction(action: AiActionPayload): string {
       return `메모 상태 변경${action.titleKeyword ? `: '${action.titleKeyword}'` : ""}`;
     case "bulk_import_roster":
       return `반·학생 명단 ${action.students.length}명 일괄 등록`;
+    case "update_academy_blocks": {
+      if (action.presetId) {
+        const preset = ACADEMY_PRESETS.find(p => p.id === action.presetId);
+        return `학원 학습 블록 프리셋 '${preset?.name || action.presetId}' 적용`;
+      }
+      if (action.addCustomBlock?.label) {
+        return `커스텀 학습 블록 '${action.addCustomBlock.label}' 추가`;
+      }
+      return `학원 공통 학습 블록 구성 업데이트`;
+    }
   }
 }
 
@@ -289,6 +304,12 @@ function applyActionToState(prev: UnideskState, action: AiActionPayload): Unides
           completedPage: action.completedPage ?? existing?.completedPage ?? 0,
           totalPages: existing?.totalPages ?? 180,
           memo: action.memo ?? existing?.memo ?? "",
+          attitude: action.attitude ?? existing?.attitude ?? "",
+          vocabStatus: action.vocabStatus ?? existing?.vocabStatus ?? "",
+          customBlockValues: {
+            ...(existing?.customBlockValues || {}),
+            ...(action.customBlockValues || {}),
+          },
         };
         if (idx >= 0) nextRecords[idx] = merged;
         else nextRecords.unshift(merged);
@@ -560,6 +581,85 @@ function applyActionToState(prev: UnideskState, action: AiActionPayload): Unides
         students: [...prev.students, ...addedStudents],
       };
     }
+    case "update_academy_blocks": {
+      const current = normalizeBlockConfig(prev.settings.blockConfig);
+      let nextConfig = action.presetId
+        ? {
+            ...getDefaultBlockConfig(action.presetId),
+            customBlocks: current.customBlocks,
+          }
+        : {
+            ...current,
+            presetId: "custom" as const,
+            blocks: current.blocks.map(b => ({ ...b })),
+            customBlocks: current.customBlocks.map(c => ({ ...c })),
+          };
+
+      if (action.enableBlocks?.length) {
+        const set = new Set(action.enableBlocks);
+        nextConfig = {
+          ...nextConfig,
+          presetId: action.presetId ? nextConfig.presetId : "custom",
+          blocks: nextConfig.blocks.map(b =>
+            set.has(b.id) ? { ...b, enabled: true, showInReport: true } : b
+          ),
+        };
+      }
+      if (action.disableBlocks?.length) {
+        const set = new Set(action.disableBlocks);
+        nextConfig = {
+          ...nextConfig,
+          presetId: action.presetId ? nextConfig.presetId : "custom",
+          blocks: nextConfig.blocks.map(b =>
+            set.has(b.id) ? { ...b, enabled: false, showInReport: false } : b
+          ),
+        };
+      }
+      if (action.reportHideBlocks?.length) {
+        const set = new Set(action.reportHideBlocks);
+        nextConfig = {
+          ...nextConfig,
+          blocks: nextConfig.blocks.map(b => (set.has(b.id) ? { ...b, showInReport: false } : b)),
+        };
+      }
+      if (action.reportShowBlocks?.length) {
+        const set = new Set(action.reportShowBlocks);
+        nextConfig = {
+          ...nextConfig,
+          blocks: nextConfig.blocks.map(b =>
+            set.has(b.id) ? { ...b, enabled: true, showInReport: true } : b
+          ),
+        };
+      }
+      if (action.addCustomBlock?.label?.trim() && nextConfig.customBlocks.length < 3) {
+        const label = action.addCustomBlock.label.trim();
+        if (!nextConfig.customBlocks.some(c => c.label === label)) {
+          nextConfig = {
+            ...nextConfig,
+            presetId: "custom",
+            customBlocks: [
+              ...nextConfig.customBlocks,
+              {
+                id: `cb-${crypto.randomUUID().slice(0, 6)}`,
+                label,
+                type: action.addCustomBlock.type || "text",
+                unit: action.addCustomBlock.unit?.trim() || undefined,
+                enabled: true,
+                showInReport: action.addCustomBlock.showInReport !== false,
+              },
+            ],
+          };
+        }
+      }
+
+      return {
+        ...prev,
+        settings: {
+          ...prev.settings,
+          blockConfig: nextConfig,
+        },
+      };
+    }
   }
 }
 
@@ -584,9 +684,17 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
           setState({
             ...parsed,
             memos: Array.isArray(parsed.memos) ? parsed.memos : [],
+            templates: parsed.templates.map(t => ({
+              ...t,
+              syncWithAcademyBlocks:
+                typeof t.syncWithAcademyBlocks === "boolean"
+                  ? t.syncWithAcademyBlocks
+                  : t.category === "student_report",
+            })),
             settings: {
               ...parsed.settings,
               accentColorId: parsed.settings?.accentColorId ?? DEFAULT_ACCENT_ID,
+              blockConfig: normalizeBlockConfig(parsed.settings?.blockConfig),
             },
           });
         }
@@ -619,6 +727,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
                   ...prev.settings,
                   ...legacy.settings,
                   accentColorId: legacy.settings.accentColorId ?? DEFAULT_ACCENT_ID,
+                  blockConfig: normalizeBlockConfig(legacy.settings.blockConfig),
                 }
               : prev.settings,
           }));
@@ -775,6 +884,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
               settings: {
                 academyName: snapshot.settings.academyName,
                 aiPersonaPrompt: snapshot.settings.aiPersonaPrompt,
+                blockConfig: normalizeBlockConfig(snapshot.settings.blockConfig),
               },
             },
           }),
@@ -844,7 +954,13 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
       const idx = prev.dailyRecords.findIndex(r => r.studentId === studentId && r.date === date);
       const next = [...prev.dailyRecords];
       if (idx >= 0) {
-        next[idx] = { ...next[idx], ...patch };
+        next[idx] = {
+          ...next[idx],
+          ...patch,
+          customBlockValues: patch.customBlockValues
+            ? { ...(next[idx].customBlockValues || {}), ...patch.customBlockValues }
+            : next[idx].customBlockValues,
+        };
       } else {
         next.unshift({
           id: `rec-${crypto.randomUUID().slice(0, 8)}`,

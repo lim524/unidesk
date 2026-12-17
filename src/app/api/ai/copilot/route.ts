@@ -2,7 +2,8 @@ import { NextRequest, NextResponse } from "next/server";
 import { callGeminiJson } from "@/core/ai/model-router";
 import { requireApiAccess } from "@/core/server/api-guard";
 import { parsePlainTextLocally } from "@/domains/students/roster-import";
-import type { AiActionPayload } from "@/core/types";
+import { summarizeBlockConfigForAi } from "@/core/blocks/academy-blocks";
+import type { AcademyBlockConfig, AiActionPayload, BuiltInBlockId } from "@/core/types";
 
 export const maxDuration = 60;
 
@@ -44,7 +45,11 @@ interface CopilotRequestBody {
       done: boolean;
       pinned?: boolean;
     }>;
-    settings?: { academyName?: string; aiPersonaPrompt?: string };
+    settings?: {
+      academyName?: string;
+      aiPersonaPrompt?: string;
+      blockConfig?: AcademyBlockConfig;
+    };
   };
 }
 
@@ -124,9 +129,9 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
     }
   }
 
-  // 3. Attendance / Homework / Progress / Score batch or single upsert
-  const isRecordIntent = /출석|지각|결석|조퇴|숙제|과제|진도|오답|점수|점\b|테스트|p\.\d+/i.test(p);
-  if (isRecordIntent && !/쌍둥이|변형\s*문제|출제|클리닉\s*\d/.test(p)) {
+  // 3. Attendance / Homework / Progress / Score / Attitude / Vocab batch or single upsert
+  const isRecordIntent = /출석|지각|결석|조퇴|숙제|과제|진도|오답|점수|점\b|테스트|태도|집중|단어|암기|통과|재시|p\.\d+/i.test(p);
+  if (isRecordIntent && !/쌍둥이|변형\s*문제|출제|클리닉\s*\d|블록|프리셋|꺼줘|켜줘|숨겨/.test(p)) {
     const matchedCls = classes.find(c => p.includes(c.name) || p.includes(c.name.replace(/\s+/g, "")));
     const matchedStu = students.find(s => p.includes(s.name));
     const isAll = /전원|전체|모두/.test(p) || (Boolean(matchedCls) && !matchedStu);
@@ -147,6 +152,20 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
         : /숙제\s*(?:완료|다함|O|동그라미)/.test(p)
           ? "O"
           : undefined;
+    const attitude = /태도\s*(?:상|좋음|우수|최고)|집중\s*(?:상|좋음|잘함)/.test(p)
+      ? ("상" as const)
+      : /태도\s*(?:하|산만|아쉬움|부족)|집중\s*(?:하|안됨|산만)/.test(p)
+        ? ("하" as const)
+        : /태도\s*(?:중|보통)|집중\s*(?:중|보통)/.test(p)
+          ? ("중" as const)
+          : undefined;
+    const vocabStatus = /(?:단어|암기)\s*(?:통과|합격|패스)/.test(p)
+      ? ("통과" as const)
+      : /(?:단어|암기)\s*(?:재시|불합격|탈락)/.test(p)
+        ? ("재시" as const)
+        : /(?:단어|암기)\s*(?:미응시|안봄)/.test(p)
+          ? ("미응시" as const)
+          : undefined;
 
     const pageMatch = p.match(/p\.?\s*(\d{1,3}(?:\s*[~-]\s*\d{1,3})?)/i);
     const scoreMatch = p.match(/(\d{2,3})\s*점/);
@@ -158,6 +177,8 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
       studentName: isAll ? "전체" : matchedStu?.name || students[0]?.name || "",
       attendance,
       homework,
+      attitude,
+      vocabStatus,
       bookTitle: bookMatch?.[1],
       progressScope: pageMatch ? `p.${pageMatch[1]} 진도 완료` : undefined,
       completedPage: pageMatch ? Number(pageMatch[1].split(/[~-]/).pop()) : undefined,
@@ -169,9 +190,45 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
 
     notes.push(
       isAll
-        ? `**${matchedCls?.name || "전체 반"}** 학생들의 출결·진도 일괄 반영을 준비했습니다. (배치 변경은 승인 카드로 확인 후 적용됩니다)`
+        ? `**${matchedCls?.name || "전체 반"}** 학생들의 수업 기록 일괄 반영을 준비했습니다. (배치 변경은 승인 카드로 확인 후 적용됩니다)`
         : `**${matchedStu?.name || "학생"}** 수업 기록을 바로 반영했습니다.`
     );
+  }
+
+  // 3.5 Academy Learning Blocks / Preset switching via natural language
+  if (/블록|프리셋|항목/.test(p) && /바꿔|변경|적용|켜|꺼|끄|추가|빼|숨겨/.test(p)) {
+    const presetId = /영어|단어|암기/.test(p) && /프리셋/.test(p)
+      ? ("english_drill" as const)
+      : /초등|중등|케어/.test(p) && /프리셋/.test(p)
+        ? ("elementary_care" as const)
+        : /미니멀|간단/.test(p) && /프리셋/.test(p)
+          ? ("minimal" as const)
+          : /수학|과학/.test(p) && /프리셋/.test(p)
+            ? ("math_intensive" as const)
+            : undefined;
+
+    const enableBlocks: BuiltInBlockId[] = [];
+    const disableBlocks: BuiltInBlockId[] = [];
+    const isOff = /꺼|끄|빼|안\s*쓰|제외|없애/.test(p);
+    const isOn = /켜|추가|넣|사용/.test(p);
+    const targetList = isOff && !isOn ? disableBlocks : enableBlocks;
+
+    if (/오답/.test(p)) targetList.push("wrong_clinic");
+    if (/단어|암기/.test(p)) targetList.push("vocab");
+    if (/태도|집중/.test(p)) targetList.push("attitude");
+    if (/시험|성적|테스트/.test(p)) targetList.push("exam");
+    if (/과제|숙제/.test(p)) targetList.push("homework");
+    if (/진도/.test(p)) targetList.push("progress");
+
+    if (presetId || enableBlocks.length || disableBlocks.length) {
+      actions.push({
+        type: "update_academy_blocks",
+        presetId,
+        enableBlocks: enableBlocks.length ? enableBlocks : undefined,
+        disableBlocks: disableBlocks.length ? disableBlocks : undefined,
+      });
+      notes.push("학원 공통 학습 블록 구성을 업데이트했습니다. 학생 시트·Today Desk·리포트에 바로 반영됩니다.");
+    }
   }
 
   // 4. Twin / Clinic Problem Generation
@@ -500,7 +557,7 @@ ${body.snapshot?.settings?.aiPersonaPrompt ? `\n[학원 커스텀 지침] ${body
 3. { "type": "add_student", "className": "반이름", "name": "학생명", "grade": "고1" }
 4. { "type": "update_student", "targetName": "학생명", "newName"?: "", "newGrade"?: "", "parentKakaoName"?: "", "aiMemo"?: "" }
 5. { "type": "delete_student", "name": "학생명" }
-6. { "type": "upsert_daily", "className"?: "", "studentName": "학생명 또는 전체", "attendance"?: "출석|지각|결석|조퇴", "homework"?: "O|△|X", "totalWrong"?: 3, "correctedCount"?: 3, "wrongCompleted"?: true, "examName"?: "", "examScore"?: 90, "bookTitle"?: "", "progressScope"?: "", "nextHomework"?: "", "completedPage"?: 72, "memo"?: "" }
+6. { "type": "upsert_daily", "className"?: "", "studentName": "학생명 또는 전체", "attendance"?: "출석|지각|결석|조퇴", "homework"?: "O|△|X", "totalWrong"?: 3, "correctedCount"?: 3, "wrongCompleted"?: true, "examName"?: "", "examScore"?: 90, "bookTitle"?: "", "progressScope"?: "", "nextHomework"?: "", "completedPage"?: 72, "memo"?: "", "attitude"?: "상|중|하", "vocabStatus"?: "통과|재시|미응시", "customBlockValues"?: { "cb-...": "값" } }
 7. { "type": "patch_template_dsl", "templateId"?: "", "patch": { "primaryColor"?: "#...", "accentColor"?: "#...", "titleTemplate"?: "", "toggleSectionId"?: "", "removeSectionId"?: "", "insertPosition"?: "top"|"bottom", "upsertSection"?: { "id": "sec-...", "type": "data_chart", "title": "최근 5회 시험 성적 추이", "colSpan": 12, "visible": true, "dataQuery": { "source": "exams|attendance|homework|wrong_rate|progress", "limit": 5, "filterKeyword"?: "" }, "chartConfig": { "chartType": "line|bar|area", "showAverageLine": true, "showValueLabels": true, "unitSuffix": "점|%" } }, "updateLayer"?: { "layerId": "", "content": "" } } }
 8. { "type": "generate_problems", "problems": [{ "title": "", "grade": 1, "subject": "공통수학1", "unit": "", "difficulty": "상", "points": "4점", "sourceKind": "twin", "sourceLabel": "", "question": "LaTeX($...$) 포함 발문", "boxContent": "", "choices": ["$1$","$2$","$3$","$4$","$5$"], "answer": "③", "solution": "단계별 해설", "verificationStatus": "verified", "verificationNote": "검산 완료" }] }
 9. { "type": "patch_exam_style", "style": { "title"?: "", "columns"?: 2, "headerStyle"?: "suneung|modern|clinic|minimal" } }
@@ -509,11 +566,15 @@ ${body.snapshot?.settings?.aiPersonaPrompt ? `\n[학원 커스텀 지침] ${body
 12. { "type": "add_memo", "category": "todo", "title": "메모 제목", "content"?: "상세 내용", "dueDate": "YYYY-MM-DD (오늘/내일/특정 날짜)", "pinned"?: false }
 13. { "type": "toggle_memo", "memoId"?: "", "titleKeyword"?: "", "done"?: true }
 14. { "type": "bulk_import_roster", "students": [{ "className": "반이름", "name": "학생명", "grade"?: "고1", "schoolName"?: "", "parentKakaoName"?: "", "parentPhone"?: "", "aiMemo"?: "" }] }
+15. { "type": "update_academy_blocks", "presetId"?: "math_intensive|english_drill|elementary_care|minimal", "enableBlocks"?: ["attendance","homework","wrong_clinic","exam","progress","attitude","vocab","comment"], "disableBlocks"?: [], "reportHideBlocks"?: [], "reportShowBlocks"?: [], "addCustomBlock"?: { "label": "자습 시간", "type": "text|number|check", "unit"?: "시간", "showInReport"?: true } }
 
 반드시 {"reply": "...", "actions": [...]} JSON만 출력하세요.
 첨부된 파일(엑셀·CSV·HWPX·DOCX·PDF·이미지·텍스트)이나 텍스트에 여러 학생·반 명단이 들어있으면 14번 bulk_import_roster 액션으로 한 번에 등록하세요.
+선생님이 학원 관리 항목/블록/프리셋 변경을 요청하면 15번 update_academy_blocks 액션으로 즉시 반영하세요.
+리포트 코멘트를 작성할 때는 반드시 [학원 공통 학습 블록]에서 활성·보고서노출 상태인 항목만 언급하고, 비활성(미사용) 블록이나 내부전용 블록은 학부모 문구에 넣지 마세요.
 또한 [현재 학원 메모 · 오늘 할 일 · 인수인계 · 계획]을 항상 인지하여, 선생님이 오늘 할 일·인수인계·계획을 물어보거나 관련 업무를 지시하면 메모 내용을 적극 반영해 답변·실행하세요.
 
+[학원 공통 학습 블록] ${summarizeBlockConfigForAi(body.snapshot?.settings?.blockConfig)}
 [현재 화면 컨텍스트] ${JSON.stringify(body.uiContext || {})}
 [현재 학원 메모 · 오늘 할 일 · 인수인계 · 계획] ${JSON.stringify((body.snapshot?.memos || []).slice(0, 25)).slice(0, 3000)}
 [현재 반/학생/템플릿 요약] ${JSON.stringify({

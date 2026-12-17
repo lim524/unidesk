@@ -7,6 +7,7 @@ import "dayjs/locale/ko";
 import { ArrowUpRight, Check, Pin } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { todayIso } from "@/core/data/seed-data";
+import { isBlockEnabled, normalizeBlockConfig } from "@/core/blocks/academy-blocks";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
 
 dayjs.locale("ko");
@@ -44,12 +45,151 @@ export default function TodayDeskPage() {
     state.dailyRecords.filter(r => r.date === today).map(r => [r.studentId, r])
   );
 
+  const blockConfig = useMemo(
+    () => normalizeBlockConfig(state.settings.blockConfig),
+    [state.settings.blockConfig]
+  );
+  const attEnabled = isBlockEnabled(blockConfig, "attendance");
+  const hwEnabled = isBlockEnabled(blockConfig, "homework");
+  const wrongEnabled = isBlockEnabled(blockConfig, "wrong_clinic");
+  const examEnabled = isBlockEnabled(blockConfig, "exam");
+  const vocabEnabled = isBlockEnabled(blockConfig, "vocab");
+  const attitudeEnabled = isBlockEnabled(blockConfig, "attitude");
+
   const missingRecords = todayStudents.filter(s => !recordByStudent.get(s.id)?.attendance);
   const unfinishedWrongStudents = state.students.filter(s => {
     const r = recordByStudent.get(s.id);
     return r && r.totalWrong > 0 && !r.wrongCompleted;
   });
+  const incompleteHomeworkStudents = todayStudents.filter(s => {
+    const hw = recordByStudent.get(s.id)?.homework;
+    return hw === "△" || hw === "X";
+  });
+  const vocabRetestStudents = todayStudents.filter(s => {
+    const v = recordByStudent.get(s.id)?.vocabStatus;
+    return v === "재시" || v === "미응시";
+  });
+  const testedTodayStudents = todayStudents.filter(
+    s => (recordByStudent.get(s.id)?.exams?.length || 0) > 0
+  );
+  const lowAttitudeStudents = todayStudents.filter(
+    s => recordByStudent.get(s.id)?.attitude === "하"
+  );
   const pendingKakao = state.kakaoJobs.filter(j => j.status === "draft" || j.status === "approved");
+
+  // Dynamic 4-column KPI strip aligned with the academy's enabled blocks
+  const deskKpis = useMemo(() => {
+    const middleSlots: Array<{
+      label: string;
+      value: string;
+      unit: string;
+      sub: string;
+      highlight?: boolean;
+    }> = [];
+
+    if (attEnabled) {
+      middleSlots.push({
+        label: "출결 · 기록 미입력",
+        value: String(missingRecords.length).padStart(2, "0"),
+        unit: "명",
+        sub: missingRecords.length ? missingRecords.map(s => s.name).join(", ") : "전원 입력 완료",
+        highlight: missingRecords.length > 0,
+      });
+    }
+    if (wrongEnabled) {
+      middleSlots.push({
+        label: "오답 클리닉 필요",
+        value: String(unfinishedWrongStudents.length).padStart(2, "0"),
+        unit: "명",
+        sub: unfinishedWrongStudents.slice(0, 3).map(s => s.name).join(", ") || "모두 오답 완료",
+        highlight: unfinishedWrongStudents.length > 0,
+      });
+    }
+    if (vocabEnabled) {
+      middleSlots.push({
+        label: "단어 · 암기 재시",
+        value: String(vocabRetestStudents.length).padStart(2, "0"),
+        unit: "명",
+        sub: vocabRetestStudents.slice(0, 3).map(s => s.name).join(", ") || "전원 통과",
+        highlight: vocabRetestStudents.length > 0,
+      });
+    }
+    if (hwEnabled) {
+      middleSlots.push({
+        label: "과제 미이행",
+        value: String(incompleteHomeworkStudents.length).padStart(2, "0"),
+        unit: "명",
+        sub: incompleteHomeworkStudents.slice(0, 3).map(s => s.name).join(", ") || "전원 과제 완료",
+        highlight: incompleteHomeworkStudents.length > 0,
+      });
+    }
+    if (attitudeEnabled) {
+      middleSlots.push({
+        label: "태도 · 집중 점검",
+        value: String(lowAttitudeStudents.length).padStart(2, "0"),
+        unit: "명",
+        sub: lowAttitudeStudents.slice(0, 3).map(s => s.name).join(", ") || "수업 태도 양호",
+        highlight: lowAttitudeStudents.length > 0,
+      });
+    }
+    if (examEnabled) {
+      middleSlots.push({
+        label: "오늘 테스트 응시",
+        value: String(testedTodayStudents.length).padStart(2, "0"),
+        unit: "명",
+        sub: testedTodayStudents.length ? "성적 자동 누적 중" : "오늘 시험 기록 없음",
+      });
+    }
+
+    const pickedMiddle = middleSlots.slice(0, 2);
+    while (pickedMiddle.length < 2) {
+      pickedMiddle.push({
+        label: "등록 재원생",
+        value: String(state.students.length).padStart(2, "0"),
+        unit: "명",
+        sub: `전체 ${state.classes.length}개 반 운영 중`,
+      });
+    }
+
+    const allFour = [
+      {
+        label: "오늘 수업 반",
+        value: String(todayClasses.length).padStart(2, "0"),
+        unit: "개 반",
+        sub: `총 ${todayStudents.length}명 예정`,
+      },
+      ...pickedMiddle,
+      {
+        label: "카톡 발송 대기",
+        value: String(pendingKakao.length).padStart(2, "0"),
+        unit: "건",
+        sub: "승인 후 PC 브리지 자동 전송",
+      },
+    ];
+
+    return allFour.map((item, idx) => ({
+      no: String(idx + 1).padStart(2, "0"),
+      ...item,
+    }));
+  }, [
+    attEnabled,
+    wrongEnabled,
+    vocabEnabled,
+    hwEnabled,
+    attitudeEnabled,
+    examEnabled,
+    missingRecords,
+    unfinishedWrongStudents,
+    vocabRetestStudents,
+    incompleteHomeworkStudents,
+    lowAttitudeStudents,
+    testedTodayStudents,
+    todayClasses.length,
+    todayStudents.length,
+    pendingKakao.length,
+    state.students.length,
+    state.classes.length,
+  ]);
 
   // Live automatic briefing synthesized from today's classes, records, and calendar memos
   const briefing = useMemo(() => {
@@ -95,11 +235,17 @@ export default function TodayDeskPage() {
       } else {
         summaryParts.push("오늘 예정된 정규 수업은 없습니다.");
       }
-      if (missingRecords.length > 0) {
+      if (attEnabled && missingRecords.length > 0) {
         summaryParts.push(`출결·기록 미입력 ${missingRecords.length}명`);
       }
-      if (unfinishedWrongStudents.length > 0) {
+      if (wrongEnabled && unfinishedWrongStudents.length > 0) {
         summaryParts.push(`오답 클리닉 필요 ${unfinishedWrongStudents.length}명`);
+      }
+      if (vocabEnabled && vocabRetestStudents.length > 0) {
+        summaryParts.push(`단어 재시·미응시 ${vocabRetestStudents.length}명`);
+      }
+      if (hwEnabled && incompleteHomeworkStudents.length > 0) {
+        summaryParts.push(`과제 미이행 ${incompleteHomeworkStudents.length}명`);
       }
       if (pendingKakao.length > 0) {
         summaryParts.push(`카톡 발송 대기 ${pendingKakao.length}건`);
@@ -121,8 +267,14 @@ export default function TodayDeskPage() {
     today,
     todayClasses,
     todayStudents.length,
+    attEnabled,
+    wrongEnabled,
+    vocabEnabled,
+    hwEnabled,
     missingRecords.length,
     unfinishedWrongStudents.length,
+    vocabRetestStudents.length,
+    incompleteHomeworkStudents.length,
     pendingKakao.length,
   ]);
 
@@ -191,40 +343,9 @@ export default function TodayDeskPage() {
         </form>
       </section>
 
-      {/* Hairline 4-Column Tabular KPI Strip */}
+      {/* Hairline 4-Column Tabular KPI Strip (Adapts dynamically to Academy Blocks) */}
       <section className="grid grid-cols-2 border-b border-[#E8E8E8] pb-8 lg:grid-cols-4">
-        {[
-          {
-            no: "01",
-            label: "오늘 수업 반",
-            value: `${String(todayClasses.length).padStart(2, "0")}`,
-            unit: "개 반",
-            sub: `총 ${todayStudents.length}명 예정`,
-          },
-          {
-            no: "02",
-            label: "출결 · 기록 미입력",
-            value: `${String(missingRecords.length).padStart(2, "0")}`,
-            unit: "명",
-            sub: missingRecords.length ? missingRecords.map(s => s.name).join(", ") : "전원 입력 완료",
-            highlight: missingRecords.length > 0,
-          },
-          {
-            no: "03",
-            label: "오답 클리닉 필요",
-            value: `${String(unfinishedWrongStudents.length).padStart(2, "0")}`,
-            unit: "명",
-            sub: unfinishedWrongStudents.slice(0, 3).map(s => s.name).join(", ") || "모두 오답 완료",
-            highlight: unfinishedWrongStudents.length > 0,
-          },
-          {
-            no: "04",
-            label: "카톡 발송 대기",
-            value: `${String(pendingKakao.length).padStart(2, "0")}`,
-            unit: "건",
-            sub: "승인 후 PC 브리지 자동 전송",
-          },
-        ].map((kpi, i) => (
+        {deskKpis.map((kpi, i) => (
           <div
             key={kpi.no}
             className={`py-2 pr-6 ${i > 0 ? "lg:border-l lg:border-[#E8E8E8] lg:pl-6" : ""}`}
