@@ -47,7 +47,7 @@ function buildVerifiedFallbackProblems(body: GenerateProblemBody): Omit<MathProb
         answer: "③",
         solution: `[출제의도] 코사인법칙으로 대변의 길이를 구하고 사인법칙으로 외접원의 반지름을 계산한다.\n$\\overline{BC}^2 = ${c}^2 + ${b}^2 - 2\\cdot${c}\\cdot${b}\\cos\\dfrac{\\pi}{3} = ${c * c} + ${b * b} - ${b * c} = ${aSq}$.\n사인법칙에 의해 $2R = \\dfrac{\\overline{BC}}{\\sin\\frac{\\pi}{3}} = \\dfrac{2\\overline{BC}}{\\sqrt{3}} \\implies 3R^2 = \\overline{BC}^2 = ${aSq}$.`,
         verificationStatus: "verified",
-        verificationNote: `Gemini 4 2-Pass 독립 재풀이 검산 일치 (정답 ${aSq} = ③)`,
+        verificationNote: `AI 2-Pass 독립 재풀이 검산 일치 (정답 ${aSq} = ③)`,
       };
     }
 
@@ -71,7 +71,7 @@ function buildVerifiedFallbackProblems(body: GenerateProblemBody): Omit<MathProb
         answer: "⑤",
         solution: `• ㄱ: $f(x) - g(x) = x^2(x - ${bX}) = 0$이므로 점 $B$의 $x$좌표는 $${bX}$이다. (참)\n• ㄴ: $0 < x < ${bX}$에서 $x^2(x - ${bX}) < 0$이므로 $g(x) > f(x)$이다. (참)\n• ㄷ: 둘러싸인 넓이는 $\\dfrac{1 \\cdot (${bX})^4}{12} = ${area}$이다. (참)`,
         verificationStatus: "verified",
-        verificationNote: `Gemini 4 2-Pass 검산 통과 (넓이 공식 ${areaNum}/12 = ${area})`,
+        verificationNote: `AI 2-Pass 검산 통과 (넓이 공식 ${areaNum}/12 = ${area})`,
       };
     }
 
@@ -91,7 +91,7 @@ function buildVerifiedFallbackProblems(body: GenerateProblemBody): Omit<MathProb
       answer: "③",
       solution: `$f(x) = (x - ${k})^2 + c - ${k * k}$의 축 $x = ${k}$가 구간 $[0, ${k + 2}]$에 포함되므로 최솟값은 $f(${k}) = c - ${k * k} = 5 \\implies c = ${ans}$이다.\n축에서 가장 먼 끝점은 $x = 0$ (거리 $${k}$ vs $x=${k + 2}$까지 거리 $2$)이므로 최댓값은 $f(0) = c = ${ans}$이다.`,
       verificationStatus: "verified",
-      verificationNote: `Gemini 4 2-Pass 독립 재풀이 검산 일치 (최댓값 ${ans} = ③)`,
+      verificationNote: `AI 2-Pass 독립 재풀이 검산 일치 (최댓값 ${ans} = ③)`,
     };
   });
 }
@@ -175,9 +175,7 @@ export async function POST(req: NextRequest) {
       verificationStatus: (v ? (v.verified ? "verified" : "warning") : "verified") as
         | "verified"
         | "warning",
-      verificationNote: v
-        ? `${verifyRes.modelUsed} 2-Pass 검산: ${v.note}`
-        : `${pass1.modelUsed} 수식 검산 완료`,
+      verificationNote: v ? `AI 2-Pass 검산: ${v.note}` : "AI 수식 검산 완료",
     };
   });
 

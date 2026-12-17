@@ -558,7 +558,7 @@ export function createInitialSeedState(): UnideskState {
         "[출제의도] 축의 위치에 따라 구간을 나누어 이차함수의 최솟값을 구한다.\n$f(x) = (x - a)^2 - a^2 + 3a + 4$의 축은 $x = a$이다.\n• $a < 0$일 때: $m(a) = f(0) = 3a + 4 = 2 \\implies a = -\\frac{2}{3}$ (조건 만족)\n• $0 \\le a \\le 4$일 때: $m(a) = -a^2 + 3a + 4 = 2 \\implies a^2 - 3a - 2 = 0$, 근은 $a = \\frac{3 + \\sqrt{17}}{2}$ 등 구간 내 조건 확인.\n(2-Pass 검산 완료: 범위별 해를 정확히 검산하여 선지 정합성 확인)",
       figureSvg: sampleParabolaSvg,
       verificationStatus: "verified",
-      verificationNote: "Gemini 4 2-Pass 독립 재풀이 검산 일치 (수식·구간 무결성 확인)",
+      verificationNote: "AI 2-Pass 독립 재풀이 검산 일치 (수식·구간 무결성 확인)",
       createdAt: today,
     },
     {
@@ -579,7 +579,7 @@ export function createInitialSeedState(): UnideskState {
       solution:
         "[출제의도] 코사인법칙과 사인법칙을 결합하여 외접원의 반지름을 구한다.\n코사인법칙에 의해 $\\overline{BC}^2 = 6^2 + 4^2 - 2 \\cdot 6 \\cdot 4 \\cdot \\cos\\frac{\\pi}{3} = 36 + 16 - 24 = 28$.\n사인법칙에 의해 $2R = \\dfrac{\\overline{BC}}{\\sin\\frac{\\pi}{3}} = \\dfrac{2\\overline{BC}}{\\sqrt{3}} \\implies R^2 = \\dfrac{\\overline{BC}^2}{3} = \\dfrac{28}{3}$.\n따라서 $3R^2 = 28$이다.",
       verificationStatus: "verified",
-      verificationNote: "Gemini 4 2-Pass 검산 일치 (정답 28 = ③)",
+      verificationNote: "AI 2-Pass 검산 일치 (정답 28 = ③)",
       createdAt: today,
     },
     {
@@ -601,7 +601,7 @@ export function createInitialSeedState(): UnideskState {
       solution:
         "• ㄱ: $f'(x) = 3x^2 - 12x + 8$에서 $f'(0) = 8$이므로 $g(x) = 8x + 1$. $f(x) - g(x) = x^2(x - 6) = 0$이므로 점 $B$의 $x$좌표는 $6$이다. (참)\n• ㄴ: $0 < x < 6$에서 $x^2(x - 6) < 0$이므로 $g(x) > f(x)$. (참)\n• ㄷ: 넓이는 $\\dfrac{1 \\cdot (6 - 0)^4}{12} = \\dfrac{1296}{12} = 108$. (참)",
       verificationStatus: "verified",
-      verificationNote: "Gemini 4 2-Pass 검산 일치 (정답 ⑤, 넓이 공식 1296/12 = 108)",
+      verificationNote: "AI 2-Pass 검산 일치 (정답 ⑤, 넓이 공식 1296/12 = 108)",
       createdAt: today,
     },
   ];

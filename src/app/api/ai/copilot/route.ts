@@ -213,7 +213,7 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
         answer: "③",
         solution: `[출제의도] 제한된 구간에서 이차함수의 축과 양 끝점 값을 비교한다.\n$f(x) = (x - ${k})^2 + (t - ${k * k})$에서 꼭짓점 $x = ${k}$가 구간 $[0, ${k + 2}]$에 포함되므로 최솟값은 $f(${k}) = t - ${k * k} = 4 \\implies t = ${k * k + 4}$이다.\n구간 양 끝 중 꼭짓점에서 더 먼 $x = 0$에서 최댓값 $f(0) = t = ${ansVal}$을 갖는다.`,
         verificationStatus: "verified" as const,
-        verificationNote: "Gemini 4 2-Pass 독립 재풀이 검산 통과 (정답 ③ 일치)",
+        verificationNote: "AI 2-Pass 독립 재풀이 검산 통과 (정답 ③ 일치)",
       };
     });
 

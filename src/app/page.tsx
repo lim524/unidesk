@@ -14,7 +14,7 @@ const WORKSPACE_INDEX = [
     no: "01",
     title: "오늘의 데스크",
     subtitle: "Today Hub",
-    engine: "Gemini 4 Fast",
+    engine: "1-Line Copilot",
     permission: "Tier 1 · Undo",
     scope: "수업 브리핑 / 미입력 / 1클릭 제안",
     href: "/desk",
@@ -23,7 +23,7 @@ const WORKSPACE_INDEX = [
     no: "02",
     title: "학생 · 수업 통합 시트",
     subtitle: "Unified Sheet",
-    engine: "Gemini 4 Fast",
+    engine: "1-Line Copilot",
     permission: "Tier 1 / 2",
     scope: "출결 · 숙제 · 오답 · 성적 · 진도",
     href: "/students",
@@ -32,7 +32,7 @@ const WORKSPACE_INDEX = [
     no: "03",
     title: "만능 AI 템플릿 · 카톡",
     subtitle: "Universal Studio",
-    engine: "G4 Vision + NB3",
+    engine: "Vision + Visual AI",
     permission: "Tier 1 / 3",
     scope: "보고서 · 분석서 · 추석인사 · 카톡큐",
     href: "/studio",
@@ -41,7 +41,7 @@ const WORKSPACE_INDEX = [
     no: "04",
     title: "AI 문제 · 쌍둥이 시험지",
     subtitle: "Problem Studio",
-    engine: "Gemini 4 Reasoning",
+    engine: "2-Pass Math AI",
     permission: "2-Pass Verified",
     scope: "쌍둥이 변형 · 오답 클리닉 · 2단 조판",
     href: "/problems",
@@ -90,7 +90,7 @@ const TEMPLATE_ITEMS: Array<{
     category: "Seasonal",
     mode: "Freeform Layers",
     year: "2026",
-    desc: "Nano Banana 3 텍스트-프리 보름달 배경 위에 휴원 일정과 학부모 성함을 자유 편집",
+    desc: "AI 텍스트-프리 보름달 배경 위에 휴원 일정과 학부모 성함을 자유 편집",
     palette: ["#1E1B4B", "#D97706", "#FEF3C7"],
     badge: "SEASONAL GREETING",
   },
@@ -483,8 +483,8 @@ export default function LandingPage() {
 
             <div className="relative my-8 flex flex-wrap items-center justify-center gap-4">
               {[
-                { glyph: "G4", sub: "Reasoning", violet: true },
-                { glyph: "NB3", sub: "Visual", violet: false },
+                { glyph: "AI", sub: "Reasoning", violet: true },
+                { glyph: "VIS", sub: "Visual", violet: false },
                 { glyph: "2P", sub: "Verify", violet: false },
                 { glyph: "KK", sub: "Bridge", violet: false },
                 { glyph: "U", sub: "Desk", violet: true },
@@ -514,10 +514,10 @@ export default function LandingPage() {
             <div className="flex flex-wrap items-end justify-between gap-4">
               {labInfoOpen && (
                 <div className="mathi-glass max-w-md border border-[#E8E8E8] p-3.5 text-[11px] leading-relaxed text-[#757575]">
-                  <strong className="font-medium text-black">Model Routing:</strong> 고난도 수학 변형·검산은{" "}
-                  <span className="text-accent">Gemini 4 Reasoning</span>, 상시 코파일럿·참조 분해는{" "}
-                  <span className="text-black">Gemini 4 Fast/Vision</span>, 텍스트-프리 배경·일러스트는{" "}
-                  <span className="text-black">Nano Banana 3</span>가 분담합니다.
+                  <strong className="font-medium text-black">AI Pipeline:</strong> 고난도 수학 변형·검산은{" "}
+                  <span className="text-accent">수학 추론 엔진</span>, 상시 코파일럿·참조 분해는{" "}
+                  <span className="text-black">멀티모달 엔진</span>, 텍스트-프리 배경·일러스트는{" "}
+                  <span className="text-black">비주얼 생성 엔진</span>이 자동 분담합니다.
                 </div>
               )}
 

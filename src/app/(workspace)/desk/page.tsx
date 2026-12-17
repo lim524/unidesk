@@ -253,7 +253,7 @@ export default function TodayDeskPage() {
                   참조 이미지 기반 새 보고서 · 명절 인사 · 시험 분석 템플릿 제작
                 </h3>
                 <p className="mt-0.5 text-xs text-[#757575]">
-                  Gemini 4 Vision 시각 분해 + Nano Banana 3 비주얼 생성 + 자체 시각 검수
+                  AI 시각 분해 + 텍스트-프리 비주얼 생성 + 자체 시각 검수
                 </p>
               </div>
               <Link

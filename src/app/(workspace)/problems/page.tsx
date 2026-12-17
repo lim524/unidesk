@@ -68,7 +68,7 @@ export default function ProblemStudioPage() {
   async function handleGenerate(e: React.FormEvent) {
     e.preventDefault();
     setGenerating(true);
-    setStatusMsg("PASS 1: Gemini 4 고추론 변형 출제 → PASS 2: 독립 재풀이 수학 검산 중…");
+    setStatusMsg("PASS 1: AI 고추론 변형 출제 → PASS 2: 독립 재풀이 수학 검산 중…");
     try {
       const stu = state.students.find(s => s.id === seedStudentId);
       const res = await authFetch("/api/problems/generate", {
@@ -96,9 +96,7 @@ export default function ProblemStudioPage() {
       }
       if (Array.isArray(data.problems) && data.problems.length > 0) {
         addProblemsDirect(data.problems);
-        setStatusMsg(
-          `DONE: ${data.problems.length}문항 출제 및 2-Pass 검산 통과 (${data.modelUsed || "gemini-4-neon"})`
-        );
+        setStatusMsg(`DONE: ${data.problems.length}문항 출제 및 2-Pass 검산 통과`);
       }
     } catch {
       setStatusMsg("문항 생성 중 오류가 발생했습니다.");
@@ -171,7 +169,7 @@ export default function ProblemStudioPage() {
       {viewMode !== "typing" && (
       <form onSubmit={handleGenerate} className="no-print space-y-5 border border-[#E8E8E8] bg-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E8E8] pb-3 font-mono-tabular text-[10px]">
-          <span className="font-semibold text-black">GEMINI 4 REASONING · 1:1 TWIN GENERATOR</span>
+          <span className="font-semibold text-black">AI MATH REASONING · 1:1 TWIN GENERATOR</span>
           <span className="text-accent">● 2-PASS INDEPENDENT VERIFICATION ACTIVE</span>
         </div>
 

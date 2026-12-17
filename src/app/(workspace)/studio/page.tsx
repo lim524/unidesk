@@ -290,7 +290,7 @@ export default function UniversalStudioPage() {
   async function handleGenerateFromReference(e: React.FormEvent) {
     e.preventDefault();
     setBuildingRef(true);
-    setRefStatus("01/03 Gemini 4 Vision 레이어 분해 중…");
+    setRefStatus("01/03 AI 참조 레이어 분해 중…");
     try {
       const res = await authFetch("/api/templates/from-reference", {
         method: "POST",
@@ -317,9 +317,7 @@ export default function UniversalStudioPage() {
       if (data.template) {
         saveTemplateDirect(data.template);
         setSelectedTemplateId(data.template.id);
-        setRefStatus(
-          `DONE (${(data.modelsUsed || []).join(" + ")}) — ${data.critiqueNote || "Visual Self-Critique 완료"}`
-        );
+        setRefStatus(`DONE — ${data.critiqueNote || "Visual Self-Critique 완료"}`);
         setActiveTab("editor");
       }
     } catch {
@@ -548,7 +546,7 @@ export default function UniversalStudioPage() {
           >
             <div className="space-y-4 lg:col-span-5">
               <div className="font-mono-tabular text-[10px] text-accent">
-                GEMINI 4 VISION + NANO BANANA 3 + SELF-CRITIQUE
+                AI VISION + VISUAL LAYER + SELF-CRITIQUE
               </div>
               <h2 className="text-lg font-semibold tracking-[-0.02em] text-black">
                 참조 디자인 업로드

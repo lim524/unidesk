@@ -245,7 +245,7 @@ export function GlobalCopilotSidebar() {
                 </span>
               </div>
               <p className="mt-0.5 font-mono-tabular text-[10px] text-[#757575]">
-                {state.settings.fastModel} · FULL EDIT ACCESS
+                WORKSPACE CO-PILOT · FULL EDIT ACCESS
               </p>
             </div>
             <button
@@ -283,11 +283,6 @@ export function GlobalCopilotSidebar() {
                     <div>{msg.content}</div>
                   ) : (
                     <FormattedMessageText text={msg.content} />
-                  )}
-                  {msg.modelUsed && (
-                    <div className="mt-1.5 font-mono-tabular text-[9px] tracking-[0.04em] text-[#A9A9A9] uppercase">
-                      {msg.modelUsed}
-                    </div>
                   )}
                 </div>
 
