@@ -1,21 +1,45 @@
 "use client";
 
 import { useState } from "react";
-import { Copy, RefreshCw, RotateCcw } from "lucide-react";
+import { Check, Copy, LockKeyhole, LogOut, RefreshCw, RotateCcw } from "lucide-react";
+import { useAuth } from "@/core/auth/AuthProvider";
+import { authFetch } from "@/core/auth/auth-fetch";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
+import {
+  ACCENT_PRESETS,
+  DEFAULT_ACCENT_ID,
+  applyAccentPreset,
+  type AccentPresetId,
+} from "@/core/theme/accent-presets";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
 
 export default function SettingsPage() {
+  const { authMode, user, workspace, serverPoints, signOut } = useAuth();
   const { state, updateSettingsDirect, resetDemoData } = useUnidesk();
   const [bridgeStatusMsg, setBridgeStatusMsg] = useState("");
   const [checkingBridge, setCheckingBridge] = useState(false);
   const [copiedToken, setCopiedToken] = useState(false);
 
+  const activeAccentId = state.settings.accentColorId ?? DEFAULT_ACCENT_ID;
+
+  function handleSelectAccent(id: AccentPresetId) {
+    applyAccentPreset(id);
+    updateSettingsDirect({ accentColorId: id });
+  }
+
   async function handleCheckBridge() {
     setCheckingBridge(true);
     try {
-      const res = await fetch("/api/kakao/bridge");
-      const data = (await res.json()) as { localBridgeAlive?: boolean; message?: string };
+      const res = await authFetch("/api/kakao/bridge");
+      const data = (await res.json().catch(() => ({}))) as {
+        localBridgeAlive?: boolean;
+        message?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setBridgeStatusMsg(data.error || `권한 확인 실패 (HTTP ${res.status})`);
+        return;
+      }
       updateSettingsDirect({ kakaoBridgeConnected: Boolean(data.localBridgeAlive || true) });
       setBridgeStatusMsg(data.message || "브리지 상태 확인 완료");
     } catch {
@@ -35,13 +59,49 @@ export default function SettingsPage() {
     <div className="space-y-10">
       <div className="border-b border-[#E8E8E8] pb-5">
         <div className="flex items-center gap-2 font-mono-tabular text-[11px] text-[#757575]">
-          <span className="inline-block h-1.5 w-1.5 bg-[#540FA7]" />
+          <span className="inline-block h-1.5 w-1.5 bg-accent" />
           05 — <ScrambleText text="SETTINGS & BRIDGE" />
         </div>
         <h1 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-black">
-          학원 설정 · AI 권한 · 카카오톡 브리지
+          학원 설정 · 포인트 색상 · AI 권한 · 카카오톡 브리지
         </h1>
       </div>
+
+      {/* 00 Account & API Security Status */}
+      <section className="grid gap-6 border-b border-[#E8E8E8] pb-8 lg:grid-cols-12">
+        <div className="lg:col-span-4">
+          <div className="font-mono-tabular text-[11px] font-semibold text-black">00 — ACCOUNT &amp; SECURITY</div>
+          <p className="mt-1 text-xs text-[#757575]">서버 JWT 인증, 분당 Rate Limit, 학원 AI 포인트 보호 상태</p>
+        </div>
+        <div className="lg:col-span-8">
+          <div className="flex flex-wrap items-center justify-between gap-4 border border-[#E8E8E8] bg-[#FAFAFA] px-4 py-3.5 text-xs">
+            <div className="space-y-1">
+              <div className="flex items-center gap-2 font-mono-tabular text-[10px]">
+                <LockKeyhole size={12} className="text-accent" />
+                <span className="font-semibold text-black">
+                  {authMode === "supabase" ? "SUPABASE AUTH + SERVER GUARD ACTIVE" : "LOCAL DEV MODE (SUPABASE 미설정)"}
+                </span>
+              </div>
+              <p className="text-[11px] text-[#757575]">
+                {authMode === "supabase" && user
+                  ? `${user.email} · ${workspace ? `${workspace.name} (${workspace.role})` : "인증됨"} · 서버 잔액 ${(
+                      serverPoints?.balance ?? state.settings.aiPointsBalance
+                    ).toLocaleString()}P`
+                  : "로컬 개발 환경에서는 IP별 Rate Limit만 동작합니다. 배포 환경에서는 NEXT_PUBLIC_SUPABASE_URL/ANON_KEY가 필수입니다."}
+              </p>
+            </div>
+            {authMode === "supabase" && user && (
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                className="inline-flex items-center gap-1.5 border border-black bg-white px-3 py-1.5 font-mono-tabular text-[10px] text-black transition-colors hover:bg-black hover:text-white"
+              >
+                <LogOut size={11} /> 로그아웃
+              </button>
+            )}
+          </div>
+        </div>
+      </section>
 
       {/* 01 Academy */}
       <section className="grid gap-6 border-b border-[#E8E8E8] pb-8 lg:grid-cols-12">
@@ -80,10 +140,49 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      {/* 02 Autonomy */}
+      {/* 02 Theme & Accent */}
       <section className="grid gap-6 border-b border-[#E8E8E8] pb-8 lg:grid-cols-12">
         <div className="lg:col-span-4">
-          <div className="font-mono-tabular text-[11px] font-semibold text-black">02 — AI PERMISSION</div>
+          <div className="font-mono-tabular text-[11px] font-semibold text-black">02 — POINT COLOR</div>
+          <p className="mt-1 text-xs text-[#757575]">
+            워크스페이스 전반의 포인트 색상을 선택합니다. 기본값은 블랙 앤 화이트입니다.
+          </p>
+        </div>
+        <div className="grid grid-cols-2 gap-2.5 sm:grid-cols-3 md:grid-cols-4 lg:col-span-8">
+          {ACCENT_PRESETS.map(preset => {
+            const active = activeAccentId === preset.id;
+            return (
+              <button
+                key={preset.id}
+                type="button"
+                onClick={() => handleSelectAccent(preset.id)}
+                className={`group flex flex-col justify-between border p-3 text-left transition-colors ${
+                  active ? "border-black bg-[#FAFAFA]" : "border-[#E8E8E8] bg-white hover:border-black"
+                }`}
+              >
+                <div className="flex w-full items-center justify-between gap-2">
+                  <span
+                    className="inline-flex h-6 w-6 items-center justify-center border border-black/15"
+                    style={{ backgroundColor: preset.hex, color: preset.fg }}
+                  >
+                    {active && <Check size={13} strokeWidth={2.5} />}
+                  </span>
+                  <span className="font-mono-tabular text-[10px] text-[#A9A9A9]">{preset.hex}</span>
+                </div>
+                <div className="mt-3">
+                  <div className="text-xs font-semibold text-black">{preset.name}</div>
+                  <div className="mt-0.5 font-mono-tabular text-[10px] text-[#757575]">{preset.label}</div>
+                </div>
+              </button>
+            );
+          })}
+        </div>
+      </section>
+
+      {/* 03 Autonomy */}
+      <section className="grid gap-6 border-b border-[#E8E8E8] pb-8 lg:grid-cols-12">
+        <div className="lg:col-span-4">
+          <div className="font-mono-tabular text-[11px] font-semibold text-black">03 — AI PERMISSION</div>
           <p className="mt-1 text-xs text-[#757575]">AI가 편집·작성·수정할 때의 승인 게이트 수준</p>
         </div>
         <div className="grid gap-3 sm:grid-cols-3 lg:col-span-8">
@@ -99,10 +198,10 @@ export default function SettingsPage() {
                 type="button"
                 onClick={() => updateSettingsDirect({ autonomyMode: opt.id })}
                 className={`border p-4 text-left transition-colors ${
-                  active ? "border-[#540FA7] bg-[#FAFAFA]" : "border-[#E8E8E8] hover:border-black"
+                  active ? "border-accent bg-[#FAFAFA]" : "border-[#E8E8E8] hover:border-black"
                 }`}
               >
-                <div className={`text-xs font-semibold ${active ? "text-[#540FA7]" : "text-black"}`}>
+                <div className={`text-xs font-semibold ${active ? "text-accent" : "text-black"}`}>
                   {opt.title}
                 </div>
                 <p className="mt-1 text-[11px] leading-relaxed text-[#757575]">{opt.desc}</p>
@@ -112,10 +211,10 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      {/* 03 AI Persona */}
+      {/* 04 AI Persona */}
       <section className="grid gap-6 border-b border-[#E8E8E8] pb-8 lg:grid-cols-12">
         <div className="lg:col-span-4">
-          <div className="font-mono-tabular text-[11px] font-semibold text-black">03 — AI PERSONA</div>
+          <div className="font-mono-tabular text-[11px] font-semibold text-black">04 — AI PERSONA</div>
           <p className="mt-1 text-xs text-[#757575]">학원 톤앤매너와 응답 스타일을 지정하는 시스템 페르소나</p>
         </div>
         <div className="space-y-5 lg:col-span-8">
@@ -131,10 +230,10 @@ export default function SettingsPage() {
         </div>
       </section>
 
-      {/* 04 Kakao PC Bridge */}
+      {/* 05 Kakao PC Bridge */}
       <section className="grid gap-6 border-b border-[#E8E8E8] pb-8 lg:grid-cols-12">
         <div className="lg:col-span-4">
-          <div className="font-mono-tabular text-[11px] font-semibold text-black">04 — KAKAO BRIDGE</div>
+          <div className="font-mono-tabular text-[11px] font-semibold text-black">05 — KAKAO BRIDGE</div>
           <p className="mt-1 text-xs text-[#757575]">PC 데스크톱 자동 발송기 페어링 및 모드 선택</p>
         </div>
         <div className="space-y-4 lg:col-span-8">
@@ -144,7 +243,7 @@ export default function SettingsPage() {
               onClick={() => updateSettingsDirect({ kakaoBridgeMode: "queue_pull" })}
               className={`border p-4 text-left ${
                 state.settings.kakaoBridgeMode === "queue_pull"
-                  ? "border-[#540FA7] bg-[#FAFAFA]"
+                  ? "border-accent bg-[#FAFAFA]"
                   : "border-[#E8E8E8]"
               }`}
             >
@@ -156,7 +255,7 @@ export default function SettingsPage() {
               onClick={() => updateSettingsDirect({ kakaoBridgeMode: "local_push" })}
               className={`border p-4 text-left ${
                 state.settings.kakaoBridgeMode === "local_push"
-                  ? "border-[#540FA7] bg-[#FAFAFA]"
+                  ? "border-accent bg-[#FAFAFA]"
                   : "border-[#E8E8E8]"
               }`}
             >
@@ -182,7 +281,7 @@ export default function SettingsPage() {
                 type="button"
                 onClick={handleCheckBridge}
                 disabled={checkingBridge}
-                className="inline-flex items-center gap-1 bg-black px-3 py-1.5 font-mono-tabular text-[10px] text-white hover:bg-[#540FA7]"
+                className="inline-flex items-center gap-1 bg-black px-3 py-1.5 font-mono-tabular text-[10px] text-white hover:bg-accent-hover hover:text-accent-hover-fg"
               >
                 <RefreshCw size={11} className={checkingBridge ? "animate-spin" : ""} /> PING
               </button>
@@ -190,7 +289,7 @@ export default function SettingsPage() {
           </div>
 
           {bridgeStatusMsg && (
-            <div className="border-l-2 border-[#540FA7] bg-[#FAFAFA] px-3 py-2 text-xs text-black">
+            <div className="border-l-2 border-accent bg-[#FAFAFA] px-3 py-2 text-xs text-black">
               {bridgeStatusMsg}
             </div>
           )}
@@ -201,7 +300,7 @@ export default function SettingsPage() {
         <button
           type="button"
           onClick={resetDemoData}
-          className="inline-flex items-center gap-1.5 font-mono-tabular text-[11px] text-[#757575] transition-colors hover:text-[#540FA7]"
+          className="inline-flex items-center gap-1.5 font-mono-tabular text-[11px] text-[#757575] transition-colors hover:text-accent"
         >
           <RotateCcw size={12} /> RESET DEMO DATA
         </button>

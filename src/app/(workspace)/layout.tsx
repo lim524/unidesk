@@ -4,8 +4,10 @@ import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
+import { LogOut } from "lucide-react";
 import { UnideskLogo } from "@/components/brand/UnideskLogo";
 import { LiveKstClock, RollLink } from "@/components/motion/MathiPrimitives";
+import { AuthProvider, useAuth } from "@/core/auth/AuthProvider";
 import { UnideskStoreProvider, useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { GlobalCopilotSidebar } from "@/components/copilot/GlobalCopilotSidebar";
 
@@ -19,6 +21,7 @@ const NAV_ITEMS = [
 
 function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const { authMode, user, workspace, serverPoints, signOut } = useAuth();
   const { state, copilotOpen, setCopilotOpen, setUiContext } = useUnidesk();
 
   useEffect(() => {
@@ -29,7 +32,7 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
   const draftKakao = state.kakaoJobs.filter(j => j.status === "draft" || j.status === "approved").length;
 
   return (
-    <div className="flex h-screen w-screen flex-col overflow-hidden bg-white text-black">
+    <div className="flex h-screen w-screen flex-col overflow-hidden bg-white text-black print:block print:h-auto print:w-auto print:overflow-visible">
       {/* Ultra-Thin Fixed Mathi Top Bar (~44px) — eliminates bulky left sidebar for spacious editorial split views */}
       <header className="no-print mathi-glass z-40 flex h-11 shrink-0 items-center justify-between border-b border-[#E8E8E8] px-4 sm:px-6">
         <div className="flex items-center gap-5">
@@ -42,7 +45,7 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
               const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
                 <div key={item.href} className="inline-flex items-center gap-1.5">
-                  {active && <span className="inline-block h-1.5 w-1.5 bg-[#540FA7]" />}
+                  {active && <span className="inline-block h-1.5 w-1.5 bg-accent" />}
                   <RollLink
                     href={item.href}
                     label={item.label}
@@ -50,7 +53,7 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
                     className="text-[12px]"
                   />
                   {item.href === "/studio" && draftKakao > 0 && (
-                    <span className="font-mono-tabular text-[10px] font-semibold text-[#540FA7]">
+                    <span className="font-mono-tabular text-[10px] font-semibold text-accent">
                       ({draftKakao})
                     </span>
                   )}
@@ -63,7 +66,7 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
         {/* Right Telemetry & Copilot Toggle */}
         <div className="flex items-center gap-4 text-[11px]">
           <div className="hidden items-center gap-3 xl:flex">
-            <span className="text-[#757575]">{state.settings.academyName}</span>
+            <span className="text-[#757575]">{workspace?.name || state.settings.academyName}</span>
             <LiveKstClock />
             <span className="inline-flex items-center gap-1.5 font-mono-tabular text-[#757575]">
               <span
@@ -71,15 +74,25 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
                   state.settings.kakaoBridgeConnected ? "bg-[#B1F163]" : "bg-[#A9A9A9]"
                 }`}
               />
-              {state.settings.aiPointsBalance.toLocaleString()}P
+              {(serverPoints?.balance ?? state.settings.aiPointsBalance).toLocaleString()}P
             </span>
+            {authMode === "supabase" && user && (
+              <button
+                type="button"
+                onClick={() => void signOut()}
+                title={`${user.email ?? "계정"} 로그아웃`}
+                className="inline-flex items-center gap-1 border-l border-[#E8E8E8] pl-3 font-mono-tabular text-[10px] text-[#757575] transition-colors hover:text-black"
+              >
+                <LogOut size={11} /> OUT
+              </button>
+            )}
           </div>
 
           {pendingApprovals > 0 && (
             <button
               type="button"
               onClick={() => setCopilotOpen(true)}
-              className="font-mono-tabular text-[11px] font-semibold text-[#540FA7] underline underline-offset-4"
+              className="font-mono-tabular text-[11px] font-semibold text-accent underline underline-offset-4"
             >
               APPROVAL ({pendingApprovals})
             </button>
@@ -90,7 +103,7 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
             onClick={() => setCopilotOpen(v => !v)}
             className={`font-mono-tabular px-2.5 py-1 text-[11px] font-medium tracking-[0.04em] transition-colors ${
               copilotOpen
-                ? "bg-[#540FA7] text-white"
+                ? "bg-accent text-accent-fg"
                 : "border border-black bg-white text-black hover:bg-black hover:text-white"
             }`}
           >
@@ -100,14 +113,14 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
       </header>
 
       {/* Main Workspace + Right Editorial AI Copilot Rail */}
-      <div className="flex min-h-0 flex-1 overflow-hidden">
-        <main className="relative flex-1 overflow-y-auto bg-white">
+      <div className="flex min-h-0 flex-1 overflow-hidden print:block print:overflow-visible">
+        <main className="relative flex-1 overflow-y-auto bg-white print:overflow-visible">
           <motion.div
             key={pathname}
             initial={{ opacity: 0, y: 6 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.35, ease: [0.19, 1, 0.22, 1] }}
-            className="mx-auto max-w-[1220px] px-5 py-7 sm:px-8"
+            className="mx-auto max-w-[1220px] px-5 py-7 sm:px-8 print:max-w-none print:p-0"
           >
             {children}
           </motion.div>
@@ -121,8 +134,10 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
 
 export default function WorkspaceLayout({ children }: { children: React.ReactNode }) {
   return (
-    <UnideskStoreProvider>
-      <WorkspaceShellInner>{children}</WorkspaceShellInner>
-    </UnideskStoreProvider>
+    <AuthProvider>
+      <UnideskStoreProvider>
+        <WorkspaceShellInner>{children}</WorkspaceShellInner>
+      </UnideskStoreProvider>
+    </AuthProvider>
   );
 }

@@ -14,6 +14,7 @@ import {
   Trash2,
 } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
+import { authFetch } from "@/core/auth/auth-fetch";
 import { UniversalTemplateRenderer } from "@/domains/templates/UniversalTemplateRenderer";
 import { todayIso } from "@/core/data/seed-data";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
@@ -291,7 +292,7 @@ export default function UniversalStudioPage() {
     setBuildingRef(true);
     setRefStatus("01/03 Gemini 4 Vision 레이어 분해 중…");
     try {
-      const res = await fetch("/api/templates/from-reference", {
+      const res = await authFetch("/api/templates/from-reference", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -303,11 +304,16 @@ export default function UniversalStudioPage() {
           filename: refImage?.name,
         }),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         template?: UniversalTemplate;
         modelsUsed?: string[];
         critiqueNote?: string;
+        error?: string;
       };
+      if (!res.ok) {
+        setRefStatus(data.error || `템플릿 생성이 거부되었습니다 (HTTP ${res.status})`);
+        return;
+      }
       if (data.template) {
         saveTemplateDirect(data.template);
         setSelectedTemplateId(data.template.id);
@@ -372,7 +378,7 @@ export default function UniversalStudioPage() {
       <div className="flex flex-col justify-between gap-4 border-b border-[#E8E8E8] pb-5 lg:flex-row lg:items-end">
         <div>
           <div className="flex items-center gap-2 font-mono-tabular text-[11px] text-[#757575]">
-            <span className="inline-block h-1.5 w-1.5 bg-[#540FA7]" />
+            <span className="inline-block h-1.5 w-1.5 bg-accent" />
             03 — <ScrambleText text="UNIVERSAL TEMPLATE STUDIO" />
           </div>
           <h1 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-black">
@@ -392,7 +398,7 @@ export default function UniversalStudioPage() {
               onClick={() => setActiveTab(t.id)}
               className={`inline-flex items-center gap-1.5 whitespace-nowrap pb-1 transition-colors ${
                 activeTab === t.id
-                  ? "border-b-2 border-[#540FA7] font-semibold text-black"
+                  ? "border-b-2 border-accent font-semibold text-black"
                   : "text-[#8C8C8C] hover:text-black"
               }`}
             >
@@ -407,7 +413,7 @@ export default function UniversalStudioPage() {
       <div className="border border-[#E8E8E8] bg-white">
         <div className="flex flex-wrap items-center justify-between gap-3 px-4 py-3">
           <div className="flex min-w-0 items-center gap-3">
-            <span className="font-mono-tabular text-[10px] font-semibold text-[#540FA7]">
+            <span className="font-mono-tabular text-[10px] font-semibold text-accent">
               ACTIVE TEMPLATE
             </span>
             <span className="h-3 w-px bg-[#E8E8E8]" />
@@ -421,19 +427,19 @@ export default function UniversalStudioPage() {
             <button
               type="button"
               onClick={() => setLibraryOpen(v => !v)}
-              className="inline-flex items-center gap-1.5 font-mono-tabular text-[11px] font-medium text-black transition-colors hover:text-[#540FA7]"
+              className="inline-flex items-center gap-1.5 font-mono-tabular text-[11px] font-medium text-black transition-colors hover:text-accent"
             >
               LIBRARY ({state.templates.length})
               <ChevronDown
                 size={13}
-                className={`transition-transform ${libraryOpen ? "rotate-180 text-[#540FA7]" : ""}`}
+                className={`transition-transform ${libraryOpen ? "rotate-180 text-accent" : ""}`}
               />
             </button>
             <span className="h-3 w-px bg-[#E8E8E8]" />
             <button
               type="button"
               onClick={() => setActiveTab("reference")}
-              className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-semibold text-[#540FA7] hover:underline"
+              className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-semibold text-accent hover:underline"
             >
               <Plus size={12} /> NEW AI TEMPLATE
             </button>
@@ -458,7 +464,7 @@ export default function UniversalStudioPage() {
                       onClick={() => setLibraryCategory("all")}
                       className={
                         libraryCategory === "all"
-                          ? "font-semibold text-[#540FA7]"
+                          ? "font-semibold text-accent"
                           : "text-[#8C8C8C] hover:text-black"
                       }
                     >
@@ -474,7 +480,7 @@ export default function UniversalStudioPage() {
                           onClick={() => setLibraryCategory(cat)}
                           className={
                             libraryCategory === cat
-                              ? "font-semibold text-[#540FA7]"
+                              ? "font-semibold text-accent"
                               : "text-[#8C8C8C] hover:text-black"
                           }
                         >
@@ -507,12 +513,12 @@ export default function UniversalStudioPage() {
                         }}
                         className={`border p-3 text-left transition-colors ${
                           active
-                            ? "border-[#540FA7] bg-white"
+                            ? "border-accent bg-white"
                             : "border-[#E8E8E8] bg-white hover:border-black"
                         }`}
                       >
                         <div className="flex items-center justify-between font-mono-tabular text-[10px]">
-                          <span className={active ? "font-semibold text-[#540FA7]" : "text-[#A9A9A9]"}>
+                          <span className={active ? "font-semibold text-accent" : "text-[#A9A9A9]"}>
                             {String(i + 1).padStart(2, "0")}
                           </span>
                           <span className="text-[#757575]">{CATEGORY_LABELS[tpl.category]}</span>
@@ -541,7 +547,7 @@ export default function UniversalStudioPage() {
             className="grid gap-8 border border-[#E8E8E8] bg-white p-6 lg:grid-cols-12"
           >
             <div className="space-y-4 lg:col-span-5">
-              <div className="font-mono-tabular text-[10px] text-[#540FA7]">
+              <div className="font-mono-tabular text-[10px] text-accent">
                 GEMINI 4 VISION + NANO BANANA 3 + SELF-CRITIQUE
               </div>
               <h2 className="text-lg font-semibold tracking-[-0.02em] text-black">
@@ -570,7 +576,7 @@ export default function UniversalStudioPage() {
                       alt="참조 미리보기"
                       className="mx-auto max-h-28 object-contain"
                     />
-                    <span className="block font-mono-tabular text-[11px] text-[#540FA7]">
+                    <span className="block font-mono-tabular text-[11px] text-accent">
                       {refImage.name}
                     </span>
                   </div>
@@ -599,7 +605,7 @@ export default function UniversalStudioPage() {
                       onClick={() => setRefCategory(cat)}
                       className={`transition-colors ${
                         refCategory === cat
-                          ? "font-semibold text-[#540FA7]"
+                          ? "font-semibold text-accent"
                           : "text-[#A0A0A0] hover:text-black"
                       }`}
                     >
@@ -623,7 +629,7 @@ export default function UniversalStudioPage() {
               </div>
 
               {refStatus && (
-                <div className="border-l-2 border-[#540FA7] bg-[#FAFAFA] px-3 py-2 font-mono-tabular text-[11px] text-black">
+                <div className="border-l-2 border-accent bg-[#FAFAFA] px-3 py-2 font-mono-tabular text-[11px] text-black">
                   {refStatus}
                 </div>
               )}
@@ -631,7 +637,7 @@ export default function UniversalStudioPage() {
               <button
                 type="submit"
                 disabled={buildingRef}
-                className="inline-flex w-full items-center justify-center gap-2 bg-black py-3 text-xs font-medium text-white transition-colors hover:bg-[#540FA7] disabled:opacity-40"
+                className="inline-flex w-full items-center justify-center gap-2 bg-black py-3 text-xs font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-40"
               >
                 {buildingRef && <Loader2 size={14} className="animate-spin" />}
                 {buildingRef ? "AI 템플릿 제작 및 시각 검수 중…" : "참조 스타일로 AI 템플릿 & 입력 양식 제작 →"}
@@ -656,7 +662,7 @@ export default function UniversalStudioPage() {
                   <span className="font-mono-tabular text-[11px] font-semibold text-black">
                     DYNAMIC FORM
                   </span>
-                  <span className="font-mono-tabular text-[10px] text-[#540FA7]">
+                  <span className="font-mono-tabular text-[10px] text-accent">
                     {activeTemplate.dsl.customFields.length} FIELDS
                   </span>
                 </div>
@@ -674,7 +680,7 @@ export default function UniversalStudioPage() {
                       setBulkPreviewIndex(0);
                       setSelectedStudentId(ALL_STUDENTS_KEY);
                     }}
-                    className="mt-1 w-full border-b border-black bg-transparent py-1.5 text-xs font-semibold text-black focus:border-[#540FA7] focus:outline-none"
+                    className="mt-1 w-full border-b border-black bg-transparent py-1.5 text-xs font-semibold text-black focus:border-accent focus:outline-none"
                   >
                     <option value="all">전체 원생 ({state.students.length}명)</option>
                     {state.classes.map(c => {
@@ -709,8 +715,8 @@ export default function UniversalStudioPage() {
                   </select>
 
                   {isBulkMode && (
-                    <div className="mt-2 border-l-2 border-[#540FA7] bg-[#FAFAFA] px-2.5 py-1.5 text-[11px] text-[#161715]">
-                      <strong className="font-semibold text-[#540FA7]">일괄 입력 모드:</strong> 아래 항목을 수정하면{" "}
+                    <div className="mt-2 border-l-2 border-accent bg-[#FAFAFA] px-2.5 py-1.5 text-[11px] text-[#161715]">
+                      <strong className="font-semibold text-accent">일괄 입력 모드:</strong> 아래 항목을 수정하면{" "}
                       <strong>{selectedClassName}</strong> 전원에게 동시에 적용됩니다. (개별 학생 선택 시 개인별 미세 수정 가능)
                     </div>
                   )}
@@ -739,7 +745,7 @@ export default function UniversalStudioPage() {
                                 onClick={() => handleFieldChange(field.key, n)}
                                 className={`h-7 w-7 border font-mono-tabular text-xs transition-colors ${
                                   Number(value) >= n
-                                    ? "border-[#540FA7] bg-[#540FA7] text-white"
+                                    ? "border-accent bg-accent text-accent-fg"
                                     : "border-[#E8E8E8] text-[#A9A9A9]"
                                 }`}
                               >
@@ -777,7 +783,7 @@ export default function UniversalStudioPage() {
                               )})를 반영해 다정한 리포트 총평을 써줘`
                             );
                           }}
-                          className="font-mono-tabular text-[10px] font-semibold text-[#540FA7] hover:underline"
+                          className="font-mono-tabular text-[10px] font-semibold text-accent hover:underline"
                         >
                           AI REWRITE +
                         </button>
@@ -799,7 +805,7 @@ export default function UniversalStudioPage() {
                       <span className="font-mono-tabular text-[10px] text-[#A9A9A9]">
                         DYNAMIC DATA GRAPHS (최근 N회 자동 연동)
                       </span>
-                      <span className="font-mono-tabular text-[10px] text-[#540FA7]">
+                      <span className="font-mono-tabular text-[10px] text-accent">
                         {activeChartSections.length} ACTIVE
                       </span>
                     </div>
@@ -832,7 +838,7 @@ export default function UniversalStudioPage() {
                               },
                             })
                           }
-                          className="border border-[#E8E8E8] bg-[#FAFAFA] px-2 py-1 text-[11px] font-medium text-[#161715] transition-colors hover:border-[#540FA7] hover:text-[#540FA7]"
+                          className="border border-[#E8E8E8] bg-[#FAFAFA] px-2 py-1 text-[11px] font-medium text-[#161715] transition-colors hover:border-accent hover:text-accent"
                         >
                           + {gp.label}
                         </button>
@@ -928,14 +934,14 @@ export default function UniversalStudioPage() {
                     type="button"
                     onClick={handleQueueKakaoBatch}
                     disabled={filteredStudents.length === 0}
-                    className="w-full border border-black bg-white py-2.5 text-xs font-medium text-black transition-colors hover:border-[#540FA7] hover:bg-[#540FA7] hover:text-white disabled:opacity-30"
+                    className="w-full border border-black bg-white py-2.5 text-xs font-medium text-black transition-colors hover:border-accent hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-30"
                   >
                     {selectedClassName} 카톡 큐 담기
                   </button>
                   <button
                     type="button"
                     onClick={handleExportPng}
-                    className="inline-flex w-full items-center justify-center gap-1.5 bg-black py-2.5 text-xs font-medium text-white transition-colors hover:bg-[#540FA7]"
+                    className="inline-flex w-full items-center justify-center gap-1.5 bg-black py-2.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
                   >
                     <Download size={13} /> PNG 저장 ({previewStudent?.name || "현재 시안"})
                   </button>
@@ -943,7 +949,7 @@ export default function UniversalStudioPage() {
               </div>
 
               {activeTemplate.selfCritiqueNote && (
-                <div className="border-l-2 border-[#540FA7] bg-[#FAFAFA] p-3.5 text-[11px] leading-relaxed text-[#757575]">
+                <div className="border-l-2 border-accent bg-[#FAFAFA] p-3.5 text-[11px] leading-relaxed text-[#757575]">
                   <strong className="font-mono-tabular text-black">SELF-CRITIQUE:</strong>{" "}
                   {activeTemplate.selfCritiqueNote}
                 </div>
@@ -958,7 +964,7 @@ export default function UniversalStudioPage() {
                 {/* Bulk Mode Student Preview Stepper */}
                 {isBulkMode && filteredStudents.length > 0 ? (
                   <div className="flex items-center gap-2 text-black">
-                    <span className="text-[#540FA7]">일괄 미리보기:</span>
+                    <span className="text-accent">일괄 미리보기:</span>
                     <button
                       type="button"
                       onClick={() =>
@@ -1031,7 +1037,7 @@ export default function UniversalStudioPage() {
           >
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E8E8E8] pb-4">
               <div>
-                <div className="font-mono-tabular text-[10px] text-[#540FA7]">
+                <div className="font-mono-tabular text-[10px] text-accent">
                   TIER 03 · KAKAO DISPATCH QUEUE
                 </div>
                 <h2 className="mt-1 text-base font-semibold text-black">카카오톡 자동 발송 큐</h2>
@@ -1040,7 +1046,7 @@ export default function UniversalStudioPage() {
                 type="button"
                 disabled={sendingKakao || pendingJobs.length === 0}
                 onClick={handleConfirmDispatch}
-                className="inline-flex items-center gap-2 bg-[#540FA7] px-5 py-2.5 text-xs font-medium text-white transition-colors hover:bg-black disabled:opacity-30"
+                className="inline-flex items-center gap-2 bg-accent px-5 py-2.5 text-xs font-medium text-accent-fg transition-colors hover:bg-black hover:text-white disabled:opacity-30"
               >
                 {sendingKakao && <Loader2 size={13} className="animate-spin" />}
                 대기 {pendingJobs.length}건 최종 발송 확정
@@ -1048,7 +1054,7 @@ export default function UniversalStudioPage() {
             </div>
 
             {kakaoBanner && (
-              <div className="border-l-2 border-[#540FA7] bg-[#FAFAFA] px-4 py-2.5 text-xs font-medium text-black">
+              <div className="border-l-2 border-accent bg-[#FAFAFA] px-4 py-2.5 text-xs font-medium text-black">
                 {kakaoBanner}
               </div>
             )}
@@ -1065,7 +1071,7 @@ export default function UniversalStudioPage() {
                       <span className="text-[11px] text-[#757575]">{job.templateName}</span>
                       <span
                         className={`font-mono-tabular text-[10px] font-semibold ${
-                          job.status === "sent" ? "text-[#757575]" : "text-[#540FA7]"
+                          job.status === "sent" ? "text-[#757575]" : "text-accent"
                         }`}
                       >
                         {job.status === "sent" ? `● SENT (${job.sentAt || ""})` : "○ DRAFT"}

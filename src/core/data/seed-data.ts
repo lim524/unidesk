@@ -1221,6 +1221,7 @@ export function createInitialSeedState(): UnideskState {
     academyName: "유니데스크 수학연구소",
     directorName: "김원장",
     contactPhone: "02-555-0192",
+    accentColorId: "monochrome",
     aiPersonaPrompt:
       "학부모님께는 따뜻하고 신뢰감 있는 정중한 어조로, 선생님께는 간결하고 바로 실행 가능한 실무 브리핑 어조로 응답하세요.",
     autonomyMode: "standard",

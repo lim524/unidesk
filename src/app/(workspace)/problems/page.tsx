@@ -4,8 +4,10 @@ import { useMemo, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
 import { ImagePlus, Loader2, Printer, Trash2 } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
+import { authFetch } from "@/core/auth/auth-fetch";
 import { CHOICE_LABELS, renderMathHtml } from "@/core/utils/math-format";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
+import TypingStudioWorkspace from "@/components/typing/TypingStudioWorkspace";
 import type { MathProblemItem } from "@/core/types";
 
 function MathHtml({ text, className = "" }: { text: string; className?: string }) {
@@ -15,7 +17,7 @@ function MathHtml({ text, className = "" }: { text: string; className?: string }
 export default function ProblemStudioPage() {
   const { state, addProblemsDirect, deleteProblemDirect, updateExamStyleDirect } = useUnidesk();
 
-  const [viewMode, setViewMode] = useState<"cards" | "paper">("cards");
+  const [viewMode, setViewMode] = useState<"cards" | "paper" | "typing">("cards");
   const [grade, setGrade] = useState<1 | 2 | 3>(1);
   const [difficulty, setDifficulty] = useState<"하" | "중" | "상" | "킬러">("상");
   const [transformKind, setTransformKind] = useState<"twin" | "modified" | "clinic">("twin");
@@ -69,7 +71,7 @@ export default function ProblemStudioPage() {
     setStatusMsg("PASS 1: Gemini 4 고추론 변형 출제 → PASS 2: 독립 재풀이 수학 검산 중…");
     try {
       const stu = state.students.find(s => s.id === seedStudentId);
-      const res = await fetch("/api/problems/generate", {
+      const res = await authFetch("/api/problems/generate", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
@@ -83,10 +85,15 @@ export default function ProblemStudioPage() {
           imageMimeType: seedImage?.mimeType,
         }),
       });
-      const data = (await res.json()) as {
+      const data = (await res.json().catch(() => ({}))) as {
         problems?: Omit<MathProblemItem, "id" | "createdAt">[];
         modelUsed?: string;
+        error?: string;
       };
+      if (!res.ok) {
+        setStatusMsg(data.error || `문항 생성이 거부되었습니다 (HTTP ${res.status})`);
+        return;
+      }
       if (Array.isArray(data.problems) && data.problems.length > 0) {
         addProblemsDirect(data.problems);
         setStatusMsg(
@@ -106,7 +113,7 @@ export default function ProblemStudioPage() {
       <div className="no-print flex flex-col justify-between gap-4 border-b border-[#E8E8E8] pb-5 sm:flex-row sm:items-end">
         <div>
           <div className="flex items-center gap-2 font-mono-tabular text-[11px] text-[#757575]">
-            <span className="inline-block h-1.5 w-1.5 bg-[#540FA7]" />
+            <span className="inline-block h-1.5 w-1.5 bg-accent" />
             04 — <ScrambleText text="TWIN MATH STUDIO (2-PASS)" />
           </div>
           <h1 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-black">
@@ -120,7 +127,7 @@ export default function ProblemStudioPage() {
             onClick={() => setViewMode("cards")}
             className={`pb-1 transition-colors ${
               viewMode === "cards"
-                ? "border-b-2 border-[#540FA7] font-semibold text-black"
+                ? "border-b-2 border-accent font-semibold text-black"
                 : "text-[#8C8C8C] hover:text-black"
             }`}
           >
@@ -131,17 +138,28 @@ export default function ProblemStudioPage() {
             onClick={() => setViewMode("paper")}
             className={`pb-1 transition-colors ${
               viewMode === "paper"
-                ? "border-b-2 border-[#540FA7] font-semibold text-black"
+                ? "border-b-2 border-accent font-semibold text-black"
                 : "text-[#8C8C8C] hover:text-black"
             }`}
           >
             시험지 조판 프리뷰
           </button>
+          <button
+            type="button"
+            onClick={() => setViewMode("typing")}
+            className={`pb-1 transition-colors ${
+              viewMode === "typing"
+                ? "border-b-2 border-accent font-semibold text-black"
+                : "text-[#8C8C8C] hover:text-black"
+            }`}
+          >
+            시험지 타이핑
+          </button>
           {viewMode === "paper" && (
             <button
               type="button"
               onClick={() => window.print()}
-              className="inline-flex items-center gap-1.5 bg-black px-3.5 py-1.5 font-medium text-white hover:bg-[#540FA7]"
+              className="inline-flex items-center gap-1.5 bg-black px-3.5 py-1.5 font-medium text-white hover:bg-accent-hover hover:text-accent-hover-fg"
             >
               <Printer size={13} /> 인쇄 / PDF
             </button>
@@ -149,11 +167,12 @@ export default function ProblemStudioPage() {
         </div>
       </div>
 
-      {/* Twin / Clinic Generator Panel */}
+      {/* Twin / Clinic Generator Panel (shown in Archive & Paper modes) */}
+      {viewMode !== "typing" && (
       <form onSubmit={handleGenerate} className="no-print space-y-5 border border-[#E8E8E8] bg-white p-6">
         <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#E8E8E8] pb-3 font-mono-tabular text-[10px]">
           <span className="font-semibold text-black">GEMINI 4 REASONING · 1:1 TWIN GENERATOR</span>
-          <span className="text-[#540FA7]">● 2-PASS INDEPENDENT VERIFICATION ACTIVE</span>
+          <span className="text-accent">● 2-PASS INDEPENDENT VERIFICATION ACTIVE</span>
         </div>
 
         {studentsWithWrong.length > 0 && (
@@ -166,7 +185,7 @@ export default function ProblemStudioPage() {
                 onClick={() => handleSelectClinicStudent(student.id)}
                 className={`transition-colors ${
                   seedStudentId === student.id
-                    ? "font-semibold text-[#540FA7] underline underline-offset-4"
+                    ? "font-semibold text-accent underline underline-offset-4"
                     : "text-[#757575] hover:text-black"
                 }`}
               >
@@ -251,7 +270,7 @@ export default function ProblemStudioPage() {
           <button
             type="submit"
             disabled={generating}
-            className="inline-flex items-center gap-1.5 bg-black px-5 py-2 font-mono-tabular text-[11px] font-medium text-white transition-colors hover:bg-[#540FA7] disabled:opacity-40"
+            className="inline-flex items-center gap-1.5 bg-black px-5 py-2 font-mono-tabular text-[11px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-40"
           >
             {generating && <Loader2 size={12} className="animate-spin" />}
             {generating ? "VERIFYING…" : "GENERATE +"}
@@ -259,15 +278,20 @@ export default function ProblemStudioPage() {
         </div>
 
         {statusMsg && (
-          <div className="border-l-2 border-[#540FA7] bg-[#FAFAFA] px-3 py-2 font-mono-tabular text-[11px] text-black">
+          <div className="border-l-2 border-accent bg-[#FAFAFA] px-3 py-2 font-mono-tabular text-[11px] text-black">
             {statusMsg}
           </div>
         )}
       </form>
+      )}
 
-      {/* VIEW 1: Problem Archive */}
+      {/* VIEW 1: Problem Archive / VIEW 2: Exam Paper / VIEW 3: Exam Typing Studio */}
       <AnimatePresence mode="wait">
-        {viewMode === "cards" ? (
+        {viewMode === "typing" ? (
+          <motion.div key="typing" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+            <TypingStudioWorkspace />
+          </motion.div>
+        ) : viewMode === "cards" ? (
           <motion.div key="cards" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="space-y-4">
             {state.problems.map((prob, idx) => (
               <article key={prob.id} className="border border-[#E8E8E8] bg-white p-6">
@@ -278,7 +302,7 @@ export default function ProblemStudioPage() {
                       <span className="text-[#757575]">고{prob.grade} · {prob.subject}</span>
                       <span className="text-[#757575]">{prob.difficulty} ({prob.points})</span>
                       {prob.verificationStatus === "verified" && (
-                        <span className="font-semibold text-[#540FA7]">● 2-PASS VERIFIED</span>
+                        <span className="font-semibold text-accent">● 2-PASS VERIFIED</span>
                       )}
                     </div>
                     <h3 className="mt-1.5 text-sm font-semibold text-black">{prob.title}</h3>
@@ -292,7 +316,7 @@ export default function ProblemStudioPage() {
                       onClick={() =>
                         setOpenSolutionIds(prev => ({ ...prev, [prob.id]: !prev[prob.id] }))
                       }
-                      className="font-mono-tabular text-[11px] text-[#757575] hover:text-[#540FA7]"
+                      className="font-mono-tabular text-[11px] text-[#757575] hover:text-accent"
                     >
                       {openSolutionIds[prob.id] ? "SOLUTION −" : "SOLUTION +"}
                     </button>
@@ -336,8 +360,8 @@ export default function ProblemStudioPage() {
                 </div>
 
                 {openSolutionIds[prob.id] && (
-                  <div className="mt-4 border-l-2 border-[#540FA7] bg-[#FAFAFA] p-4 text-xs leading-relaxed text-[#161715]">
-                    <div className="mb-2 font-mono-tabular text-[11px] font-semibold text-[#540FA7]">
+                  <div className="mt-4 border-l-2 border-accent bg-[#FAFAFA] p-4 text-xs leading-relaxed text-[#161715]">
+                    <div className="mb-2 font-mono-tabular text-[11px] font-semibold text-accent">
                       ANSWER: {prob.answer}
                     </div>
                     <MathHtml text={prob.solution} />

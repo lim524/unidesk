@@ -1,6 +1,13 @@
 @import "tailwindcss";
 @import "katex/dist/katex.min.css";
 
+@theme inline {
+  --color-accent: var(--accent);
+  --color-accent-fg: var(--accent-fg);
+  --color-accent-hover: var(--accent-hover);
+  --color-accent-hover-fg: var(--accent-hover-fg);
+}
+
 :root {
   --bg: #ffffff;
   --text: #000000;
@@ -10,7 +17,11 @@
   --hairline: #e8e8e8;
   --surface: #f8f8f8;
   --watermark: #efefef;
-  --violet: #540fa7;
+  --accent: #111111;
+  --accent-fg: #ffffff;
+  --accent-hover: #383838;
+  --accent-hover-fg: #ffffff;
+  --accent-soft: rgba(17, 17, 17, 0.08);
   --lime: #b1f163;
   --ease-mathi: cubic-bezier(0.165, 0.84, 0.44, 1);
   --ease-expo: cubic-bezier(0.19, 1, 0.22, 1);
@@ -30,7 +41,7 @@ body {
   color: var(--text);
   font-family: "Inter", "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Noto Sans KR", sans-serif;
   -webkit-font-smoothing: antialiased;
-  overflow-x: hidden;
+  overflow-x: clip;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
@@ -113,6 +124,12 @@ body {
 }
 
 @media print {
+  html,
+  body {
+    height: auto !important;
+    overflow: visible !important;
+    background: #ffffff !important;
+  }
   .no-print {
     display: none !important;
   }

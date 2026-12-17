@@ -72,14 +72,14 @@ function ActionCard({ log }: { log: AiActionLogEntry }) {
       transition={{ duration: 0.3, ease: [0.19, 1, 0.22, 1] }}
       className={`mt-2 border bg-white p-3 text-xs ${
         log.tier === 3
-          ? "border-[#540FA7]"
+          ? "border-accent"
           : log.tier === 2
             ? "border-black"
             : "border-[#E8E8E8]"
       }`}
     >
       <div className="flex items-center justify-between gap-2 font-mono-tabular text-[10px]">
-        <span className={log.tier === 3 ? "font-semibold text-[#540FA7]" : "font-semibold text-black"}>
+        <span className={log.tier === 3 ? "font-semibold text-accent" : "font-semibold text-black"}>
           {tierLabel}
         </span>
         <span
@@ -88,7 +88,7 @@ function ActionCard({ log }: { log: AiActionLogEntry }) {
               ? "text-black"
               : log.status === "reverted" || log.status === "rejected"
                 ? "text-[#A9A9A9]"
-                : "font-semibold text-[#540FA7]"
+                : "font-semibold text-accent"
           }
         >
           {log.status === "applied"
@@ -108,10 +108,10 @@ function ActionCard({ log }: { log: AiActionLogEntry }) {
           <button
             type="button"
             onClick={() => commitPendingAction(log.id)}
-            className={`flex-1 py-1.5 text-[11px] font-medium text-white transition-colors ${
+            className={`flex-1 py-1.5 text-[11px] font-medium transition-colors ${
               log.tier === 3
-                ? "bg-[#540FA7] hover:bg-black"
-                : "bg-black hover:bg-[#540FA7]"
+                ? "bg-accent text-accent-fg hover:bg-black hover:text-white"
+                : "bg-black text-white hover:bg-accent-hover hover:text-accent-hover-fg"
             }`}
           >
             {log.action.type === "request_kakao_dispatch" ? "발송 확정" : "적용 승인"}
@@ -131,7 +131,7 @@ function ActionCard({ log }: { log: AiActionLogEntry }) {
           <button
             type="button"
             onClick={() => revertAction(log.id)}
-            className="inline-flex items-center gap-1 font-mono-tabular text-[10px] text-[#757575] transition-colors hover:text-[#540FA7]"
+            className="inline-flex items-center gap-1 font-mono-tabular text-[10px] text-[#757575] transition-colors hover:text-accent"
           >
             <Undo2 size={11} /> UNDO / 되돌리기
           </button>
@@ -195,7 +195,7 @@ export function GlobalCopilotSidebar() {
           <div className="flex items-center justify-between border-b border-[#E8E8E8] px-4 py-3">
             <div>
               <div className="flex items-center gap-2">
-                <span className="inline-block h-1.5 w-1.5 bg-[#540FA7]" />
+                <span className="inline-block h-1.5 w-1.5 bg-accent" />
                 <span className="font-mono-tabular text-[11px] font-semibold tracking-[0.06em] text-black uppercase">
                   AI COPILOT
                 </span>
@@ -227,7 +227,7 @@ export function GlobalCopilotSidebar() {
                   className={`max-w-[94%] text-[12.5px] leading-[1.65] whitespace-pre-wrap ${
                     msg.role === "user"
                       ? "bg-[#161715] px-3.5 py-2.5 text-white"
-                      : "border-l-2 border-[#540FA7] bg-[#F8F8F8] px-3.5 py-2.5 text-[#161715]"
+                      : "border-l-2 border-accent bg-[#F8F8F8] px-3.5 py-2.5 text-[#161715]"
                   }`}
                 >
                   {msg.attachments?.length ? (
@@ -256,7 +256,7 @@ export function GlobalCopilotSidebar() {
             ))}
 
             {copilotBusy && (
-              <div className="inline-flex items-center gap-2 border-l-2 border-[#540FA7] bg-[#F8F8F8] px-3 py-2 font-mono-tabular text-[11px] text-[#540FA7]">
+              <div className="inline-flex items-center gap-2 border-l-2 border-accent bg-[#F8F8F8] px-3 py-2 font-mono-tabular text-[11px] text-accent">
                 <Loader2 size={12} className="animate-spin" /> EXECUTING TOOL CALL…
               </div>
             )}
@@ -275,7 +275,7 @@ export function GlobalCopilotSidebar() {
                   type="button"
                   disabled={copilotBusy}
                   onClick={() => void sendCopilotPrompt(q)}
-                  className="flex w-full items-center justify-between text-left text-[11px] text-[#757575] transition-colors hover:text-[#540FA7]"
+                  className="flex w-full items-center justify-between text-left text-[11px] text-[#757575] transition-colors hover:text-accent"
                 >
                   <span className="truncate pr-2">→ {q}</span>
                   <ArrowUpRight size={11} className="shrink-0 opacity-60" />
@@ -305,7 +305,7 @@ export function GlobalCopilotSidebar() {
               <button
                 type="button"
                 onClick={() => fileRef.current?.click()}
-                className="p-1 text-[#757575] transition-colors hover:text-[#540FA7]"
+                className="p-1 text-[#757575] transition-colors hover:text-accent"
                 title="이미지·PDF 첨부"
               >
                 <ImagePlus size={16} />
@@ -326,7 +326,7 @@ export function GlobalCopilotSidebar() {
               <button
                 type="submit"
                 disabled={copilotBusy || (!input.trim() && !attachment)}
-                className="bg-black px-3 py-1.5 font-mono-tabular text-[10px] font-medium text-white transition-colors hover:bg-[#540FA7] disabled:opacity-30"
+                className="bg-black px-3 py-1.5 font-mono-tabular text-[10px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-30"
               >
                 RUN
               </button>

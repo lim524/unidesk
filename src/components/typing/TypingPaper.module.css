@@ -1,0 +1,377 @@
+.paperScroll {
+  overflow-x: auto;
+  padding: 24px 20px 32px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 24px;
+}
+
+.paper {
+  box-sizing: border-box;
+  width: 794px;
+  height: 1123px;
+  flex-shrink: 0;
+  background: #ffffff;
+  color: #111111;
+  padding: 48px 51px 40px;
+  border: 1px solid #d1d1d1;
+  box-shadow: 0 6px 28px rgba(0, 0, 0, 0.06);
+  font-family: "Noto Serif KR", "Batang", "바탕", "Times New Roman", serif;
+}
+
+@media screen {
+  .paper {
+    zoom: var(--paper-scale, 1);
+  }
+}
+
+.paperHeader {
+  display: grid;
+  grid-template-columns: 150px minmax(0, 1fr) 80px;
+  align-items: center;
+  gap: 8px;
+  border-bottom: 1.5px solid #111111;
+  padding-bottom: 10px;
+  height: 43px;
+}
+
+.paperBrand {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+  font-family: "Inter", "Pretendard", sans-serif;
+  font-size: 11px;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+  color: #000000;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.paperTitle {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 32px;
+  min-width: 0;
+  text-align: center;
+}
+
+.paperTitle > span {
+  display: block;
+  width: 100%;
+  font-family: "Noto Serif KR", "Batang", "바탕", serif;
+  font-size: 20px;
+  font-weight: 700;
+  line-height: 1.2;
+  letter-spacing: -0.01em;
+  overflow-wrap: anywhere;
+}
+
+.paperHeader > strong {
+  justify-self: end;
+  font-size: 26px;
+  line-height: 1;
+  font-weight: 400;
+}
+
+.columns {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  margin-top: 16px;
+  height: calc(100% - 59px);
+}
+
+.column {
+  display: grid;
+  min-width: 0;
+  padding-right: 23px;
+}
+
+.column + .column {
+  padding-left: 23px;
+  padding-right: 0;
+  border-left: 1px solid #111111;
+}
+
+.problem {
+  align-self: start;
+  width: 100%;
+  min-height: 0;
+  min-width: 0;
+  padding-bottom: 22px;
+  font-size: 14px;
+  line-height: 1.85;
+  overflow-wrap: anywhere;
+}
+
+.problemSource {
+  display: flex;
+  align-items: baseline;
+  justify-content: flex-end;
+  gap: 12px;
+  width: fit-content;
+  max-width: 100%;
+  margin: 0 0 8px auto;
+  padding: 0 2px 4px 10px;
+  border-bottom: 1px solid #a9a9a9;
+  color: #555555;
+  font-family: "Inter", "Pretendard", sans-serif;
+  font-size: 10px;
+  font-weight: 500;
+  line-height: 1.5;
+  flex-wrap: wrap;
+}
+
+.problemSource > span {
+  overflow-wrap: anywhere;
+}
+
+.sourcePlaceholder {
+  color: #a9a9a9;
+}
+
+.question {
+  display: flex;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.question > strong {
+  flex-shrink: 0;
+  font-size: 16px;
+  font-weight: 600;
+}
+
+.question > div {
+  min-width: 0;
+  flex: 1;
+}
+
+.question small {
+  font-size: 11px;
+  color: #444444;
+  white-space: nowrap;
+}
+
+.problem :global(.katex) {
+  font-size: 1em;
+}
+
+.problem :global(.katex-display) {
+  margin: 0;
+  max-width: 100%;
+  overflow-x: auto;
+  overflow-y: hidden;
+  padding: 3px 0;
+}
+
+.problem :global(.katex-display > .katex) {
+  white-space: nowrap;
+}
+
+.box {
+  border: 1px solid #222222;
+  margin: 12px 0 10px 20px;
+  padding: 10px;
+  font-size: 12px;
+  text-align: left;
+}
+
+.boxLabel {
+  text-align: center;
+  font-size: 11px;
+  margin-bottom: 5px;
+}
+
+.box :global(.katex-display) {
+  margin: 8px 0;
+}
+
+.boxParagraphs,
+.boxParagraph,
+.boxStatement {
+  display: block;
+}
+
+.boxStatement {
+  padding-left: 1.5em;
+  text-indent: -1.5em;
+  margin: 3px 0;
+}
+
+.boxStatement > span {
+  text-indent: 0;
+}
+
+.examTable {
+  border-collapse: collapse;
+  table-layout: fixed;
+  width: calc(100% - 20px);
+  margin: 12px 0 12px 20px;
+  font-size: 12px;
+}
+
+.examTable caption {
+  padding-bottom: 5px;
+  text-align: center;
+}
+
+.examTable td {
+  border: 1px solid #333333;
+  padding: 4px 5px;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+
+.figure {
+  display: block;
+  max-width: 85%;
+  max-height: 150px;
+  object-fit: contain;
+  margin: 12px auto;
+}
+
+.choices {
+  display: grid;
+  grid-template-columns: repeat(5, minmax(0, 1fr));
+  align-items: baseline;
+  gap: 9px 16px;
+  margin: 13px 0 0 25px;
+  font-size: 12px;
+}
+
+.choices > div {
+  display: flex;
+  flex: 0 0 auto;
+  min-width: 0;
+  max-width: 100%;
+  align-items: baseline;
+  gap: 5px;
+}
+
+.choices > div > span:first-child {
+  flex: none;
+  white-space: nowrap;
+  color: #555555;
+  font-size: 11px;
+}
+
+.choiceContent {
+  width: max-content;
+  min-width: 0;
+  max-width: 100%;
+  overflow: visible;
+  padding: 4px 0;
+}
+
+.choiceContent :global(.katex) {
+  white-space: nowrap;
+}
+
+.choices[data-prose="true"] {
+  grid-template-columns: minmax(0, 1fr);
+  margin-left: 20px;
+  gap: 5px;
+}
+
+.choices[data-prose="true"] > div {
+  width: 100%;
+}
+
+.choices[data-prose="true"] .choiceContent {
+  flex: 1;
+  width: auto;
+  overflow-wrap: anywhere;
+}
+
+.choiceFigure {
+  display: block;
+  width: 100%;
+  max-width: 140px;
+  height: 100px;
+  object-fit: contain;
+  object-position: left center;
+  margin-top: 5px;
+}
+
+.choices:has(.choiceFigure) .choiceContent {
+  width: 100%;
+  overflow: visible;
+}
+
+.measurement {
+  position: absolute;
+  left: -10000px;
+  top: 0;
+  width: 323px;
+  visibility: hidden;
+  pointer-events: none;
+  font-family: "Noto Serif KR", "Batang", "바탕", "Times New Roman", serif;
+  color: #111111;
+}
+
+.measurement .problem {
+  height: auto;
+  min-height: 0;
+}
+
+.paper [data-preview-field] {
+  cursor: pointer;
+}
+
+.paper [data-preview-field]:hover,
+.paper [data-preview-field]:focus-visible {
+  outline: 1px dashed var(--accent);
+  background: var(--accent-soft);
+}
+
+@media print {
+  @page {
+    size: A4 portrait;
+    margin: 0;
+  }
+
+  .measurement {
+    display: none !important;
+  }
+
+  .paperScroll {
+    display: block !important;
+    padding: 0 !important;
+    margin: 0 !important;
+    gap: 0 !important;
+    overflow: visible !important;
+  }
+
+  .paper {
+    width: 210mm !important;
+    height: 297mm !important;
+    padding: 12.7mm 13.5mm 10.5mm !important;
+    margin: 0 !important;
+    border: 0 !important;
+    box-shadow: none !important;
+    zoom: 1 !important;
+    break-after: page;
+    break-inside: avoid;
+  }
+
+  .paper:last-child {
+    break-after: auto;
+  }
+
+  .problem {
+    break-inside: avoid;
+  }
+
+  .sourcePlaceholder {
+    display: none !important;
+  }
+
+  .paper [data-preview-field] {
+    outline: none !important;
+    background: transparent !important;
+  }
+}

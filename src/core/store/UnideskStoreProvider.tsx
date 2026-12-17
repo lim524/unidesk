@@ -2,6 +2,8 @@
 
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createInitialSeedState, todayIso } from "../data/seed-data";
+import { authFetch } from "../auth/auth-fetch";
+import { applyAccentPreset, DEFAULT_ACCENT_ID } from "../theme/accent-presets";
 import type {
   AcademySettings,
   AiActionLogEntry,
@@ -473,7 +475,13 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
       if (raw) {
         const parsed = JSON.parse(raw) as UnideskState;
         if (parsed && Array.isArray(parsed.classes) && Array.isArray(parsed.templates)) {
-          setState(parsed);
+          setState({
+            ...parsed,
+            settings: {
+              ...parsed.settings,
+              accentColorId: parsed.settings?.accentColorId ?? DEFAULT_ACCENT_ID,
+            },
+          });
         }
       }
     } catch {
@@ -484,6 +492,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
 
   useEffect(() => {
     if (!hydrated) return;
+    applyAccentPreset(state.settings.accentColorId ?? DEFAULT_ACCENT_ID);
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
@@ -590,7 +599,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
 
       try {
         const snapshot = stateRef.current;
-        const res = await fetch("/api/ai/copilot", {
+        const res = await authFetch("/api/ai/copilot", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify({
@@ -618,12 +627,17 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
           }),
         });
 
-        const data = (await res.json()) as {
+        const data = (await res.json().catch(() => ({}))) as {
           reply?: string;
           actions?: AiActionPayload[];
           modelUsed?: string;
+          pointsBalance?: number;
           error?: string;
         };
+
+        if (!res.ok) {
+          throw new Error(data.error || `요청을 처리할 수 없습니다 (HTTP ${res.status})`);
+        }
 
         const logs: AiActionLogEntry[] = [];
         if (Array.isArray(data.actions)) {
@@ -646,7 +660,10 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
           copilotMessages: [...prev.copilotMessages, assistantMsg],
           settings: {
             ...prev.settings,
-            aiPointsBalance: Math.max(0, prev.settings.aiPointsBalance - (logs.length ? 3 : 1)),
+            aiPointsBalance:
+              typeof data.pointsBalance === "number"
+                ? data.pointsBalance
+                : Math.max(0, prev.settings.aiPointsBalance - (logs.length ? 3 : 1)),
           },
         }));
       } catch (e) {
@@ -789,7 +806,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
 
     let mode = snapshot.settings.kakaoBridgeMode;
     try {
-      const res = await fetch("/api/kakao/bridge", {
+      const res = await authFetch("/api/kakao/bridge", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({

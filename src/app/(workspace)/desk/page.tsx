@@ -47,7 +47,7 @@ export default function TodayDeskPage() {
       <section className="border-b border-[#E8E8E8] pb-8">
         <div className="flex flex-wrap items-center justify-between gap-2 font-mono-tabular text-[11px] text-[#757575]">
           <span className="inline-flex items-center gap-2">
-            <span className="inline-block h-1.5 w-1.5 bg-[#540FA7]" />
+            <span className="inline-block h-1.5 w-1.5 bg-accent" />
             01 — <ScrambleText text="TODAY DESK" />
           </span>
           <span>{dayjs().format("YYYY.MM.DD (ddd)")}</span>
@@ -70,7 +70,7 @@ export default function TodayDeskPage() {
             </Link>
             <Link
               href="/studio"
-              className="inline-flex items-center gap-1 bg-black px-4 py-2 font-medium text-white transition-colors hover:bg-[#540FA7]"
+              className="inline-flex items-center gap-1 bg-black px-4 py-2 font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
             >
               만능 템플릿 · 카톡 <ArrowUpRight size={13} />
             </Link>
@@ -79,7 +79,7 @@ export default function TodayDeskPage() {
 
         {/* Minimal Underline Command Input */}
         <form onSubmit={handleQuickRun} className="mt-7 flex items-center gap-3 border-b border-black pb-2.5">
-          <span className="font-mono-tabular text-xs font-semibold text-[#540FA7]">AI &gt;</span>
+          <span className="font-mono-tabular text-xs font-semibold text-accent">AI &gt;</span>
           <input
             type="text"
             value={quickCmd}
@@ -90,7 +90,7 @@ export default function TodayDeskPage() {
           <button
             type="submit"
             disabled={copilotBusy || !quickCmd.trim()}
-            className="bg-black px-4 py-1.5 font-mono-tabular text-[11px] font-medium text-white transition-colors hover:bg-[#540FA7] disabled:opacity-25"
+            className="bg-black px-4 py-1.5 font-mono-tabular text-[11px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-25"
           >
             EXECUTE
           </button>
@@ -142,7 +142,7 @@ export default function TodayDeskPage() {
             <div className="mt-3 flex items-baseline gap-1.5">
               <span
                 className={`font-mono-tabular text-4xl font-semibold tracking-[-0.04em] ${
-                  kpi.highlight ? "text-[#540FA7]" : "text-black"
+                  kpi.highlight ? "text-accent" : "text-black"
                 }`}
               >
                 {kpi.value}
@@ -169,7 +169,7 @@ export default function TodayDeskPage() {
             {unfinishedWrongStudents.length > 0 && (
               <div className="mathi-index-row flex flex-col justify-between gap-3 border-b border-[#E8E8E8] py-5 sm:flex-row sm:items-center">
                 <div>
-                  <div className="font-mono-tabular text-[10px] text-[#540FA7]">
+                  <div className="font-mono-tabular text-[10px] text-accent">
                     01 · CLINIC GENERATOR
                   </div>
                   <h3 className="mt-1 text-sm font-medium text-black">
@@ -189,7 +189,7 @@ export default function TodayDeskPage() {
                       `${unfinishedWrongStudents[0].name} 오늘 오답 단원으로 쌍둥이 2문제 만들어줘`
                     );
                   }}
-                  className="shrink-0 border border-black bg-white px-3.5 py-1.5 font-mono-tabular text-[11px] font-medium text-black transition-colors hover:border-[#540FA7] hover:bg-[#540FA7] hover:text-white"
+                  className="shrink-0 border border-black bg-white px-3.5 py-1.5 font-mono-tabular text-[11px] font-medium text-black transition-colors hover:border-accent hover:bg-accent-hover hover:text-accent-hover-fg"
                 >
                   RUN +
                 </button>
@@ -215,7 +215,7 @@ export default function TodayDeskPage() {
                   setCopilotOpen(true);
                   void sendCopilotPrompt("고1 심화 A반 오늘 리포트 카톡 발송 준비해줘");
                 }}
-                className="shrink-0 border border-black bg-white px-3.5 py-1.5 font-mono-tabular text-[11px] font-medium text-black transition-colors hover:border-[#540FA7] hover:bg-[#540FA7] hover:text-white"
+                className="shrink-0 border border-black bg-white px-3.5 py-1.5 font-mono-tabular text-[11px] font-medium text-black transition-colors hover:border-accent hover:bg-accent-hover hover:text-accent-hover-fg"
               >
                 QUEUE +
               </button>
@@ -312,7 +312,7 @@ export default function TodayDeskPage() {
                       <button
                         type="button"
                         onClick={() => revertAction(log.id)}
-                        className="inline-flex shrink-0 items-center gap-1 font-mono-tabular text-[10px] text-[#757575] hover:text-[#540FA7]"
+                        className="inline-flex shrink-0 items-center gap-1 font-mono-tabular text-[10px] text-[#757575] hover:text-accent"
                       >
                         <Undo2 size={11} /> UNDO
                       </button>

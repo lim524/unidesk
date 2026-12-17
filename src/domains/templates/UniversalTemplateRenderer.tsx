@@ -270,18 +270,18 @@ function DynamicSvgDataChart({
             y1={avgY}
             x2={width - padR}
             y2={avgY}
-            stroke="#540FA7"
+            stroke="var(--accent)"
             strokeWidth="1.2"
             strokeDasharray="4 3"
           />
-          <rect x={padL + 4} y={4} width="56" height="14" rx="3" fill="#540FA7" />
+          <rect x={padL + 4} y={4} width="56" height="14" rx="3" fill="var(--accent)" />
           <text
             x={padL + 32}
             y={14}
             textAnchor="middle"
             fontSize="8.5"
             fontWeight="700"
-            fill="#FFFFFF"
+            fill="var(--accent-fg)"
           >
             평균 {avg}
           </text>

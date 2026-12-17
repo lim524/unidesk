@@ -108,7 +108,7 @@ export default function UnifiedStudentsPage() {
       <div className="flex flex-col justify-between gap-4 border-b border-[#E8E8E8] pb-6 sm:flex-row sm:items-end">
         <div>
           <div className="flex items-center gap-2 font-mono-tabular text-[11px] text-[#757575]">
-            <span className="inline-block h-1.5 w-1.5 bg-[#540FA7]" />
+            <span className="inline-block h-1.5 w-1.5 bg-accent" />
             02 — <ScrambleText text="UNIFIED STUDENT SHEET" />
           </div>
           <h1 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-black">
@@ -126,7 +126,7 @@ export default function UnifiedStudentsPage() {
           <button
             type="button"
             onClick={() => setShowAddModal(v => (v === "student" ? null : "student"))}
-            className="bg-black px-3.5 py-2 font-medium text-white transition-colors hover:bg-[#540FA7]"
+            className="bg-black px-3.5 py-2 font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
           >
             Student +
           </button>
@@ -153,7 +153,7 @@ export default function UnifiedStudentsPage() {
                 />
                 <button
                   type="submit"
-                  className="bg-black px-4 py-1.5 text-xs font-medium text-white hover:bg-[#540FA7]"
+                  className="bg-black px-4 py-1.5 text-xs font-medium text-white hover:bg-accent-hover hover:text-accent-hover-fg"
                 >
                   생성
                 </button>
@@ -198,7 +198,7 @@ export default function UnifiedStudentsPage() {
                 />
                 <button
                   type="submit"
-                  className="bg-black px-4 py-1.5 text-xs font-medium text-white hover:bg-[#540FA7]"
+                  className="bg-black px-4 py-1.5 text-xs font-medium text-white hover:bg-accent-hover hover:text-accent-hover-fg"
                 >
                   등록
                 </button>
@@ -213,7 +213,7 @@ export default function UnifiedStudentsPage() {
         onSubmit={handleAiBatch}
         className="flex items-center gap-3 border-b border-black pb-2.5"
       >
-        <span className="font-mono-tabular text-[11px] font-semibold text-[#540FA7]">BATCH AI &gt;</span>
+        <span className="font-mono-tabular text-[11px] font-semibold text-accent">BATCH AI &gt;</span>
         <input
           type="text"
           value={aiLine}
@@ -224,7 +224,7 @@ export default function UnifiedStudentsPage() {
         <button
           type="submit"
           disabled={copilotBusy || !aiLine.trim()}
-          className="bg-black px-3.5 py-1.5 font-mono-tabular text-[10px] font-medium text-white transition-colors hover:bg-[#540FA7] disabled:opacity-25"
+          className="bg-black px-3.5 py-1.5 font-mono-tabular text-[10px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-25"
         >
           APPLY
         </button>
@@ -238,7 +238,7 @@ export default function UnifiedStudentsPage() {
             onClick={() => setSelectedClassId("all")}
             className={`transition-colors ${
               selectedClassId === "all"
-                ? "font-semibold text-[#540FA7]"
+                ? "font-semibold text-accent"
                 : "text-[#A0A0A0] hover:text-black"
             }`}
           >
@@ -253,7 +253,7 @@ export default function UnifiedStudentsPage() {
                 type="button"
                 onClick={() => setSelectedClassId(cls.id)}
                 className={`transition-colors ${
-                  active ? "font-semibold text-[#540FA7]" : "text-[#A0A0A0] hover:text-black"
+                  active ? "font-semibold text-accent" : "text-[#A0A0A0] hover:text-black"
                 }`}
               >
                 {cls.name} ({cnt})
@@ -333,7 +333,7 @@ export default function UnifiedStudentsPage() {
                           att === "출석"
                             ? "border-black bg-black text-white"
                             : att === "지각" || att === "결석"
-                              ? "border-[#540FA7] text-[#540FA7]"
+                              ? "border-accent text-accent"
                               : att === "조퇴"
                                 ? "border-black text-black"
                                 : "border-[#E8E8E8] text-[#A9A9A9] hover:border-black"
@@ -351,7 +351,7 @@ export default function UnifiedStudentsPage() {
                           hw === "O"
                             ? "border-black bg-black text-white"
                             : hw === "△" || hw === "X"
-                              ? "border-[#540FA7] text-[#540FA7]"
+                              ? "border-accent text-accent"
                               : "border-[#E8E8E8] text-[#A9A9A9] hover:border-black"
                         }`}
                       >
@@ -371,7 +371,7 @@ export default function UnifiedStudentsPage() {
                               })
                             }
                             className={`font-mono-tabular text-[11px] underline underline-offset-4 ${
-                              rec.wrongCompleted ? "text-[#757575]" : "font-semibold text-[#540FA7]"
+                              rec.wrongCompleted ? "text-[#757575]" : "font-semibold text-accent"
                             }`}
                           >
                             {rec.wrongCompleted
@@ -408,10 +408,10 @@ export default function UnifiedStudentsPage() {
                           <span className="truncate font-medium text-black">
                             {rec?.bookTitle || "교재 미지정"}
                           </span>
-                          <span className="font-mono-tabular text-[10px] text-[#540FA7]">{pct}%</span>
+                          <span className="font-mono-tabular text-[10px] text-accent">{pct}%</span>
                         </div>
                         <div className="mt-1 h-[2px] w-full bg-[#E8E8E8]">
-                          <div className="h-full bg-[#540FA7]" style={{ width: `${pct}%` }} />
+                          <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
                         </div>
                         <div className="mt-1 truncate text-[10px] text-[#757575]">
                           {rec?.progressScope || "오늘 진도 미입력"}
@@ -427,13 +427,13 @@ export default function UnifiedStudentsPage() {
                             setCopilotOpen(true);
                             void sendCopilotPrompt(`${stu.name} 오답 단원으로 쌍둥이 2문제 만들어줘`);
                           }}
-                          className="text-[#757575] transition-colors hover:text-[#540FA7]"
+                          className="text-[#757575] transition-colors hover:text-accent"
                         >
                           클리닉
                         </button>
                         <Link
                           href={`/studio?studentId=${stu.id}`}
-                          className="inline-flex items-center gap-0.5 font-medium text-black transition-colors hover:text-[#540FA7]"
+                          className="inline-flex items-center gap-0.5 font-medium text-black transition-colors hover:text-accent"
                         >
                           리포트 <ArrowUpRight size={12} />
                         </Link>

@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiJson } from "@/core/ai/model-router";
+import { requireApiAccess } from "@/core/server/api-guard";
 import type { MathProblemItem } from "@/core/types";
 
 export const maxDuration = 60;
@@ -96,6 +97,13 @@ function buildVerifiedFallbackProblems(body: GenerateProblemBody): Omit<MathProb
 }
 
 export async function POST(req: NextRequest) {
+  const guard = await requireApiAccess(req, {
+    action: "problem_generate",
+    points: 5,
+    rateLimit: { max: 10, windowSeconds: 60 },
+  });
+  if (!guard.ok) return guard.response;
+
   let body: GenerateProblemBody;
   try {
     body = (await req.json()) as GenerateProblemBody;
@@ -121,11 +129,15 @@ export async function POST(req: NextRequest) {
   });
 
   if (!pass1.ok || !Array.isArray(pass1.data?.problems) || pass1.data.problems.length === 0) {
-    return NextResponse.json({
-      problems: buildVerifiedFallbackProblems(body),
-      modelUsed: pass1.modelUsed,
-      verificationSummary: "2-Pass 검산 통과 (로컬 정합성 엔진)",
-    });
+    return NextResponse.json(
+      {
+        problems: buildVerifiedFallbackProblems(body),
+        modelUsed: pass1.modelUsed,
+        verificationSummary: "2-Pass 검산 통과 (로컬 정합성 엔진)",
+        pointsBalance: guard.pointsBalance,
+      },
+      { headers: guard.rateLimitHeaders }
+    );
   }
 
   // Pass 2: Independent Verification Pass (solve without looking at Pass 1 solution)
@@ -169,9 +181,13 @@ export async function POST(req: NextRequest) {
     };
   });
 
-  return NextResponse.json({
-    problems: verifiedProblems,
-    modelUsed: pass1.modelUsed,
-    verifyModelUsed: verifyRes.modelUsed,
-  });
+  return NextResponse.json(
+    {
+      problems: verifiedProblems,
+      modelUsed: pass1.modelUsed,
+      verifyModelUsed: verifyRes.modelUsed,
+      pointsBalance: guard.pointsBalance,
+    },
+    { headers: guard.rateLimitHeaders }
+  );
 }

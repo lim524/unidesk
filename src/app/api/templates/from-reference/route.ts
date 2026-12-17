@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiJson, callNanoBananaVisual } from "@/core/ai/model-router";
+import { requireApiAccess } from "@/core/server/api-guard";
 import type { TemplateCategory, UniversalTemplate, UniversalTemplateDSL } from "@/core/types";
 
 export const maxDuration = 60;
@@ -270,6 +271,13 @@ function buildSmartReferenceFallback(req: FromReferenceRequest): {
 }
 
 export async function POST(req: NextRequest) {
+  const guard = await requireApiAccess(req, {
+    action: "template_generate",
+    points: 5,
+    rateLimit: { max: 10, windowSeconds: 60 },
+  });
+  if (!guard.ok) return guard.response;
+
   let body: FromReferenceRequest;
   try {
     body = (await req.json()) as FromReferenceRequest;
@@ -309,11 +317,15 @@ export async function POST(req: NextRequest) {
   const fallback = buildSmartReferenceFallback(body);
 
   if (!aiRes.ok || !aiRes.data?.dsl) {
-    return NextResponse.json({
-      template: fallback.template,
-      modelsUsed: [aiRes.modelUsed, fallback.visualModelUsed],
-      critiqueNote: fallback.critiqueNote,
-    });
+    return NextResponse.json(
+      {
+        template: fallback.template,
+        modelsUsed: [aiRes.modelUsed, fallback.visualModelUsed],
+        critiqueNote: fallback.critiqueNote,
+        pointsBalance: guard.pointsBalance,
+      },
+      { headers: guard.rateLimitHeaders }
+    );
   }
 
   const mergedDsl: UniversalTemplateDSL = {
@@ -363,9 +375,13 @@ export async function POST(req: NextRequest) {
     updatedAt: new Date().toISOString().slice(0, 10),
   };
 
-  return NextResponse.json({
-    template,
-    modelsUsed: [aiRes.modelUsed, visualModelUsed],
-    critiqueNote: template.selfCritiqueNote,
-  });
+  return NextResponse.json(
+    {
+      template,
+      modelsUsed: [aiRes.modelUsed, visualModelUsed],
+      critiqueNote: template.selfCritiqueNote,
+      pointsBalance: guard.pointsBalance,
+    },
+    { headers: guard.rateLimitHeaders }
+  );
 }

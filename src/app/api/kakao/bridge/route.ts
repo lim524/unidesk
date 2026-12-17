@@ -1,4 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
+import { requireApiAccess } from "@/core/server/api-guard";
 
 const LOCAL_BRIDGE_URL = process.env.KAKAO_LOCAL_BRIDGE_URL || "http://127.0.0.1:5005";
 
@@ -14,21 +15,37 @@ async function pingLocalBridge(): Promise<boolean> {
   }
 }
 
-export async function GET() {
+export async function GET(req: NextRequest) {
+  const guard = await requireApiAccess(req, {
+    action: "kakao_bridge_ping",
+    points: 0,
+    rateLimit: { max: 30, windowSeconds: 60 },
+  });
+  if (!guard.ok) return guard.response;
+
   const mode = process.env.KAKAO_BRIDGE_MODE || "queue_pull";
   const localAlive = await pingLocalBridge();
-  return NextResponse.json({
-    ok: true,
-    mode,
-    localBridgeAlive: localAlive,
-    queueReady: true,
-    message: localAlive
-      ? "로컬 PC 카카오톡 브리지(5005)와 실시간 연결되어 있습니다."
-      : "DB 발송 큐(Queue Pull) 모드로 대기 중입니다. PC 데스크톱 앱 실행 시 승인된 잡이 자동 발송됩니다.",
-  });
+  return NextResponse.json(
+    {
+      ok: true,
+      mode,
+      localBridgeAlive: localAlive,
+      queueReady: true,
+      message: localAlive
+        ? "로컬 PC 카카오톡 브리지(5005)와 실시간 연결되어 있습니다."
+        : "DB 발송 큐(Queue Pull) 모드로 대기 중입니다. PC 데스크톱 앱 실행 시 승인된 잡이 자동 발송됩니다.",
+    },
+    { headers: guard.rateLimitHeaders }
+  );
 }
 
 export async function POST(req: NextRequest) {
+  const guard = await requireApiAccess(req, {
+    action: "kakao_bridge_dispatch",
+    points: 0,
+    rateLimit: { max: 20, windowSeconds: 60 },
+  });
+  if (!guard.ok) return guard.response;
   const body = (await req.json().catch(() => ({}))) as {
     action?: "dispatch" | "heartbeat" | "claim" | "complete";
     mode?: "queue_pull" | "local_push";

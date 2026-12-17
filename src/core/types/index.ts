@@ -1,3 +1,5 @@
+import type { AccentPresetId } from "../theme/accent-presets";
+
 export type AttendanceStatus = "" | "출석" | "지각" | "결석" | "조퇴";
 export type HomeworkStatus = "" | "O" | "△" | "X";
 
@@ -391,6 +393,7 @@ export interface AcademySettings {
   academyName: string;
   directorName: string;
   contactPhone: string;
+  accentColorId?: AccentPresetId;
   aiPersonaPrompt: string;
   autonomyMode: "conservative" | "standard" | "autonomous";
   reasoningModel: string;

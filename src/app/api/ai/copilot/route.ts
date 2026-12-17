@@ -1,5 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiJson } from "@/core/ai/model-router";
+import { requireApiAccess } from "@/core/server/api-guard";
 import type { AiActionPayload } from "@/core/types";
 
 export const maxDuration = 60;
@@ -376,6 +377,13 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
 }
 
 export async function POST(req: NextRequest) {
+  const guard = await requireApiAccess(req, {
+    action: "copilot",
+    points: 1,
+    rateLimit: { max: 30, windowSeconds: 60 },
+  });
+  if (!guard.ok) return guard.response;
+
   let body: CopilotRequestBody;
   try {
     body = (await req.json()) as CopilotRequestBody;
@@ -420,16 +428,24 @@ ${body.snapshot?.settings?.aiPersonaPrompt ? `\n[학원 커스텀 지침] ${body
   });
 
   if (aiResult.ok && aiResult.data && typeof aiResult.data.reply === "string") {
-    return NextResponse.json({
-      reply: aiResult.data.reply,
-      actions: Array.isArray(aiResult.data.actions) ? aiResult.data.actions : [],
-      modelUsed: aiResult.modelUsed,
-    });
+    return NextResponse.json(
+      {
+        reply: aiResult.data.reply,
+        actions: Array.isArray(aiResult.data.actions) ? aiResult.data.actions : [],
+        modelUsed: aiResult.modelUsed,
+        pointsBalance: guard.pointsBalance,
+      },
+      { headers: guard.rateLimitHeaders }
+    );
   }
 
   const local = buildSmartLocalActions(body);
-  return NextResponse.json({
-    ...local,
-    modelUsed: aiResult.modelUsed,
-  });
+  return NextResponse.json(
+    {
+      ...local,
+      modelUsed: aiResult.modelUsed,
+      pointsBalance: guard.pointsBalance,
+    },
+    { headers: guard.rateLimitHeaders }
+  );
 }
