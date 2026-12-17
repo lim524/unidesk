@@ -41,7 +41,7 @@ interface UnideskContextValue {
   setUiContext: React.Dispatch<React.SetStateAction<UiCopilotContext>>;
   sendCopilotPrompt: (
     prompt: string,
-    attachment?: { base64: string; mimeType: string; name: string }
+    attachment?: { base64?: string; extractedText?: string; mimeType: string; name: string }
   ) => Promise<void>;
   dispatchAiAction: (action: AiActionPayload, forceAuto?: boolean) => AiActionLogEntry;
   commitPendingAction: (logId: string) => void;
@@ -607,7 +607,10 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
   }, []);
 
   const sendCopilotPrompt = useCallback(
-    async (prompt: string, attachment?: { base64: string; mimeType: string; name: string }) => {
+    async (
+      prompt: string,
+      attachment?: { base64?: string; extractedText?: string; mimeType: string; name: string }
+    ) => {
       const cleanPrompt = prompt.trim();
       if (!cleanPrompt && !attachment) return;
 

@@ -2,8 +2,13 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowUpRight, ImagePlus, Loader2, Undo2, X } from "lucide-react";
+import { ArrowUpRight, Loader2, Paperclip, Undo2, X } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
+import {
+  UNIVERSAL_ACCEPT,
+  prepareCopilotAttachment,
+  type CopilotAttachmentPayload,
+} from "@/domains/files/universal-file-parser";
 import type { AiActionLogEntry } from "@/core/types";
 
 const QUICK_PROMPTS_BY_ROUTE: Record<string, string[]> = {
@@ -144,7 +149,9 @@ function ActionCard({ log }: { log: AiActionLogEntry }) {
 export function GlobalCopilotSidebar() {
   const { state, copilotOpen, setCopilotOpen, copilotBusy, uiContext, sendCopilotPrompt } = useUnidesk();
   const [input, setInput] = useState("");
-  const [attachment, setAttachment] = useState<{ base64: string; mimeType: string; name: string } | null>(null);
+  const [attachment, setAttachment] = useState<CopilotAttachmentPayload | null>(null);
+  const [parsingFile, setParsingFile] = useState(false);
+  const [fileError, setFileError] = useState("");
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -156,29 +163,29 @@ export function GlobalCopilotSidebar() {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
-    if ((!input.trim() && !attachment) || copilotBusy) return;
+    if ((!input.trim() && !attachment) || copilotBusy || parsingFile) return;
     const text = input;
     const file = attachment ?? undefined;
     setInput("");
     setAttachment(null);
+    setFileError("");
     await sendCopilotPrompt(text, file);
   }
 
-  function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
     const file = e.target.files?.[0];
-    if (!file) return;
-    const reader = new FileReader();
-    reader.onload = () => {
-      if (typeof reader.result === "string") {
-        setAttachment({
-          base64: reader.result,
-          mimeType: file.type || "image/png",
-          name: file.name,
-        });
-      }
-    };
-    reader.readAsDataURL(file);
     e.target.value = "";
+    if (!file) return;
+    setParsingFile(true);
+    setFileError("");
+    try {
+      const prepared = await prepareCopilotAttachment(file);
+      setAttachment(prepared);
+    } catch (err) {
+      setFileError(err instanceof Error ? err.message : "파일을 읽지 못했습니다.");
+    } finally {
+      setParsingFile(false);
+    }
   }
 
   return (
@@ -286,10 +293,29 @@ export function GlobalCopilotSidebar() {
 
           {/* Underline-Style Minimal Composer */}
           <form onSubmit={handleSubmit} className="border-t border-[#E8E8E8] bg-white p-3.5">
+            {fileError && (
+              <div className="mb-2 border-l-2 border-[#B91C1C] bg-[#FEF2F2] px-2.5 py-1.5 text-[11px] text-[#991B1B]">
+                {fileError}
+              </div>
+            )}
+            {parsingFile && (
+              <div className="mb-2 flex items-center gap-2 border border-[#E8E8E8] bg-[#FAFAFA] px-2.5 py-1.5 font-mono-tabular text-[10px] text-[#757575]">
+                <Loader2 size={11} className="animate-spin text-accent" /> 파일 내용 추출 중…
+              </div>
+            )}
             {attachment && (
-              <div className="mb-2 flex items-center justify-between border border-[#E8E8E8] bg-[#F8F8F8] px-2.5 py-1.5 text-[11px] text-black">
-                <span className="truncate font-mono-tabular">{attachment.name}</span>
-                <button type="button" onClick={() => setAttachment(null)} className="ml-2 text-[#757575] hover:text-black">
+              <div className="mb-2 flex items-center justify-between gap-2 border border-[#E8E8E8] bg-[#F8F8F8] px-2.5 py-1.5 text-[11px] text-black">
+                <div className="min-w-0">
+                  <div className="truncate font-mono-tabular">{attachment.name}</div>
+                  {attachment.summary && (
+                    <div className="truncate font-mono-tabular text-[9px] text-[#757575]">{attachment.summary}</div>
+                  )}
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setAttachment(null)}
+                  className="shrink-0 text-[#757575] hover:text-black"
+                >
                   <X size={12} />
                 </button>
               </div>
@@ -298,17 +324,18 @@ export function GlobalCopilotSidebar() {
               <input
                 ref={fileRef}
                 type="file"
-                accept="image/*,.pdf"
+                accept={UNIVERSAL_ACCEPT}
                 className="hidden"
-                onChange={handleFileChange}
+                onChange={e => void handleFileChange(e)}
               />
               <button
                 type="button"
+                disabled={parsingFile || copilotBusy}
                 onClick={() => fileRef.current?.click()}
-                className="p-1 text-[#757575] transition-colors hover:text-accent"
-                title="이미지·PDF 첨부"
+                className="p-1 text-[#757575] transition-colors hover:text-accent disabled:opacity-40"
+                title="엑셀·한글(HWPX)·워드(DOCX)·PDF·이미지(HEIC)·텍스트 첨부"
               >
-                <ImagePlus size={16} />
+                <Paperclip size={15} />
               </button>
               <textarea
                 rows={1}
@@ -320,12 +347,12 @@ export function GlobalCopilotSidebar() {
                     void handleSubmit(e);
                   }
                 }}
-                placeholder="지시 입력 (기록·템플릿·문제·카톡)…"
+                placeholder="지시 또는 파일 첨부 (엑셀·HWPX·DOCX·PDF·이미지)…"
                 className="max-h-24 flex-1 resize-none bg-transparent py-1 text-xs text-black placeholder:text-[#A9A9A9] focus:outline-none"
               />
               <button
                 type="submit"
-                disabled={copilotBusy || (!input.trim() && !attachment)}
+                disabled={copilotBusy || parsingFile || (!input.trim() && !attachment)}
                 className="bg-black px-3 py-1.5 font-mono-tabular text-[10px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-30"
               >
                 RUN

@@ -1,7 +1,10 @@
 import { normalizeFigureBox, type FigureBox } from "./typing-model";
+import { convertHeicIfNeeded, isHeicFile } from "@/domains/files/universal-file-parser";
+
 export type SourcePage = { id: string; name: string; image: string; selected: boolean; status: "ready" | "done" | "error"; error?: string };
 export async function imageData(file: File, maxWidth = 1600): Promise<string> {
-  const bitmap = await createImageBitmap(file);
+  const safeFile = await convertHeicIfNeeded(file);
+  const bitmap = await createImageBitmap(safeFile);
   try {
     const scale = Math.min(1, maxWidth / bitmap.width, 2200 / bitmap.height);
     const canvas = document.createElement("canvas");
@@ -13,8 +16,10 @@ export async function imageData(file: File, maxWidth = 1600): Promise<string> {
 export async function readSource(file: File): Promise<SourcePage[]> {
   if (file.size > 30 * 1024 * 1024) throw new Error("파일은 30MB 이하로 올려 주세요.");
   const make = (image: string, name: string): SourcePage => ({ id: crypto.randomUUID(), name, image, selected: true, status: "ready" });
-  if (["image/png", "image/jpeg", "image/webp"].includes(file.type)) return [make(await imageData(file), file.name)];
-  if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) throw new Error("PDF, JPG, PNG, WebP 파일을 선택해 주세요.");
+  if (isHeicFile(file) || ["image/png", "image/jpeg", "image/webp"].includes(file.type) || /\.(png|jpe?g|webp)$/i.test(file.name)) {
+    return [make(await imageData(file), file.name)];
+  }
+  if (file.type !== "application/pdf" && !file.name.toLowerCase().endsWith(".pdf")) throw new Error("PDF, JPG, PNG, WebP, HEIC 파일을 선택해 주세요.");
   const pdfjs = await import("pdfjs-dist");
   pdfjs.GlobalWorkerOptions.workerSrc = "/typing/pdf.worker.min.mjs";
   const task = pdfjs.getDocument({ wasmUrl: "/typing/wasm/", cMapUrl: "/typing/cmaps/", cMapPacked: true, standardFontDataUrl: "/typing/standard_fonts/", data: new Uint8Array(await file.arrayBuffer()) });

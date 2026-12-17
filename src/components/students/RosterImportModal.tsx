@@ -20,31 +20,26 @@ import {
   parseSpreadsheetFile,
   type ImportedStudentDraft,
 } from "@/domains/students/roster-import";
+import {
+  UNIVERSAL_ACCEPT,
+  decodeTextFile,
+  extractRosterFromDocumentTables,
+  isDocxFile,
+  isHwpxFile,
+  isImageFile,
+  isLegacyHwpFile,
+  isPdfFile,
+  isSpreadsheetFile,
+  isTextLikeFile,
+  parseDocxFile,
+  parseHwpxFile,
+} from "@/domains/files/universal-file-parser";
 import { imageData, readSource } from "@/domains/typing/typing-upload";
 
 interface RosterImportModalProps {
   open: boolean;
   onClose: () => void;
   onImported?: (summary: { addedClasses: number; addedStudents: number; skippedDuplicates: number }) => void;
-}
-
-const ACCEPTED_FILES =
-  ".xlsx,.xls,.csv,.tsv,.ods,.pdf,.txt,image/png,image/jpeg,image/webp,application/pdf,text/csv,text/plain";
-
-function isSpreadsheetFile(file: File): boolean {
-  return /\.(xlsx|xls|csv|tsv|ods)$/i.test(file.name) || file.type === "text/csv";
-}
-
-function isPdfFile(file: File): boolean {
-  return /\.pdf$/i.test(file.name) || file.type === "application/pdf";
-}
-
-function isImageFile(file: File): boolean {
-  return /^image\/(png|jpeg|webp)$/.test(file.type) || /\.(png|jpe?g|webp)$/i.test(file.name);
-}
-
-function isTextFile(file: File): boolean {
-  return /\.txt$/i.test(file.name) || file.type === "text/plain";
 }
 
 export function RosterImportModal({ open, onClose, onImported }: RosterImportModalProps) {
@@ -140,6 +135,12 @@ export function RosterImportModal({ open, onClose, onImported }: RosterImportMod
           throw new Error(`${file.name}: 파일 크기는 30MB 이하로 올려 주세요.`);
         }
 
+        if (isLegacyHwpFile(file)) {
+          throw new Error(
+            `${file.name}: 구형 .hwp 파일은 한글에서 [다른 이름으로 저장 → .hwpx 또는 .pdf]로 변환해 올려 주세요.`
+          );
+        }
+
         if (isSpreadsheetFile(file)) {
           setBusyMsg(`${file.name} 스프레드시트 분석 중…`);
           const parsed = await parseSpreadsheetFile(file, defaultClassName);
@@ -154,6 +155,29 @@ export function RosterImportModal({ open, onClose, onImported }: RosterImportMod
             });
             appendDrafts(aiRows);
             totalAdded += aiRows.length;
+          }
+        } else if (isHwpxFile(file) || isDocxFile(file)) {
+          const isHwpx = isHwpxFile(file);
+          setBusyMsg(`${file.name} ${isHwpx ? "한글(HWPX)" : "워드(DOCX)"} 문서 분석 중…`);
+          const parsed = isHwpx ? await parseHwpxFile(file) : await parseDocxFile(file);
+          const fromTables = extractRosterFromDocumentTables(parsed.tables, defaultClassName, file.name);
+          if (fromTables.length > 0) {
+            appendDrafts(fromTables);
+            totalAdded += fromTables.length;
+          } else {
+            const localText = parsePlainTextLocally(parsed.fullText, defaultClassName, file.name);
+            if (localText.length > 0) {
+              appendDrafts(localText);
+              totalAdded += localText.length;
+            } else if (parsed.fullText.trim()) {
+              setBusyMsg(`${file.name} 문서 내용 AI 명단 추출 중…`);
+              const aiRows = await extractViaAi({
+                text: parsed.fullText,
+                filename: file.name,
+              });
+              appendDrafts(aiRows);
+              totalAdded += aiRows.length;
+            }
           }
         } else if (isPdfFile(file)) {
           setBusyMsg(`${file.name} PDF 페이지 렌더링 중…`);
@@ -182,9 +206,9 @@ export function RosterImportModal({ open, onClose, onImported }: RosterImportMod
           });
           appendDrafts(aiRows);
           totalAdded += aiRows.length;
-        } else if (isTextFile(file)) {
+        } else if (isTextLikeFile(file)) {
           setBusyMsg(`${file.name} 텍스트 명단 분석 중…`);
-          const content = await file.text();
+          const content = await decodeTextFile(file);
           const local = parsePlainTextLocally(content, defaultClassName, file.name);
           if (local.length > 0) {
             appendDrafts(local);
@@ -196,7 +220,7 @@ export function RosterImportModal({ open, onClose, onImported }: RosterImportMod
           }
         } else {
           throw new Error(
-            `${file.name}: 지원하지 않는 형식입니다. (엑셀 .xlsx/.xls, CSV, PDF, JPG/PNG/WebP, TXT 지원)`
+            `${file.name}: 지원하지 않는 형식입니다. (엑셀, CSV, HWPX, DOCX, PDF, JPG/PNG/WebP/HEIC, TXT 지원)`
           );
         }
       }
@@ -288,7 +312,7 @@ export function RosterImportModal({ open, onClose, onImported }: RosterImportMod
               MULTI-FORMAT ROSTER IMPORTER
             </div>
             <h2 className="mt-1 text-base font-semibold tracking-[-0.02em] text-black">
-              엑셀 · PDF · 이미지 · 텍스트로 학생·반 한 번에 등록
+              엑셀 · 한글(HWPX) · 워드(DOCX) · PDF · 이미지로 한 번에 등록
             </h2>
           </div>
 
@@ -381,20 +405,20 @@ export function RosterImportModal({ open, onClose, onImported }: RosterImportMod
                   <FileSpreadsheet size={11} /> XLSX · XLS · CSV
                 </span>
                 <span className="inline-flex items-center gap-1 border border-[#E8E8E8] bg-white px-2 py-0.5">
-                  <FileText size={11} /> PDF · TXT
+                  <FileText size={11} /> HWPX · DOCX · PDF · TXT
                 </span>
                 <span className="inline-flex items-center gap-1 border border-[#E8E8E8] bg-white px-2 py-0.5">
-                  <ImageIcon size={11} /> JPG · PNG · WebP
+                  <ImageIcon size={11} /> JPG · PNG · WebP · HEIC
                 </span>
               </div>
               <p className="text-[11px] text-[#A9A9A9]">
-                엑셀·CSV는 즉시 무료 파싱, PDF·출석부 사진·비정형 표는 AI가 반 이름과 학생을 자동 분류합니다.
+                엑셀·CSV·한글(HWPX)·워드(DOCX) 표는 0토큰 즉시 파싱, PDF·아이폰 사진(HEIC)·비정형 문서는 AI가 자동 추출합니다.
               </p>
               <input
                 type="file"
                 multiple
                 disabled={!!busyMsg}
-                accept={ACCEPTED_FILES}
+                accept={UNIVERSAL_ACCEPT}
                 className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                 onChange={e => {
                   void processFiles(Array.from(e.target.files ?? []));

@@ -13,7 +13,7 @@ interface CopilotRequestBody {
     selectedStudentId?: string;
     activeTemplateId?: string;
   };
-  attachment?: { base64: string; mimeType: string; name: string };
+  attachment?: { base64?: string; extractedText?: string; mimeType: string; name: string };
   snapshot?: {
     classes?: Array<{ id: string; name: string }>;
     students?: Array<{ id: string; classId: string; name: string; grade: string; parentKakaoName?: string }>;
@@ -417,12 +417,18 @@ ${body.snapshot?.settings?.aiPersonaPrompt ? `\n[학원 커스텀 지침] ${body
     templates: body.snapshot?.templates?.slice(0, 10),
   }).slice(0, 8000)}`;
 
+  const attachedTextBlock = body.attachment?.extractedText?.trim()
+    ? `\n\n[첨부 문서 내용: ${body.attachment.name}]\n${body.attachment.extractedText.slice(0, 14000)}`
+    : "";
+
+  const effectivePrompt = `${body.prompt || (body.attachment ? `${body.attachment.name} 파일을 분석해 적절히 처리해 주세요.` : "")}${attachedTextBlock}`.trim();
+
   const isMathHeavy = /쌍둥이|변형|킬러|출제|문제\s*만들|해설/.test(body.prompt || "");
 
   const aiResult = await callGeminiJson<{ reply?: string; actions?: AiActionPayload[] }>({
     task: isMathHeavy ? "math_reasoning" : "copilot_fast",
     systemInstruction,
-    userPrompt: body.prompt || "첨부 이미지를 분석해 처리해 주세요.",
+    userPrompt: effectivePrompt || "첨부 파일을 분석해 처리해 주세요.",
     imageBase64: body.attachment?.base64,
     imageMimeType: body.attachment?.mimeType,
   });

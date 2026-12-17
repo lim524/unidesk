@@ -37,6 +37,14 @@ import {
   type ExamTable,
 } from "@/domains/typing/typing-model";
 import { cropFigure, paddedFigureBox, readSource, type SourcePage } from "@/domains/typing/typing-upload";
+import {
+  extractExamProblemsFromDocument,
+  isDocxFile,
+  isHwpxFile,
+  isLegacyHwpFile,
+  parseDocxFile,
+  parseHwpxFile,
+} from "@/domains/files/universal-file-parser";
 import { buildDocx, buildHwpx, downloadBlob, prepareExportDocument } from "@/domains/typing/typing-export";
 import TypingMath from "./TypingMath";
 import TypingFigureEditor from "./TypingFigureEditor";
@@ -523,18 +531,52 @@ export default function TypingStudioWorkspace() {
     setBusy("파일을 읽는 중…");
     setError("");
     try {
-      let added = 0;
+      let addedPages = 0;
+      let addedDocProblems = 0;
       for (const file of files) {
+        if (isLegacyHwpFile(file)) {
+          throw new Error(
+            `${file.name}: 구형 .hwp 파일은 한글에서 [다른 이름으로 저장 → .hwpx 또는 .pdf]로 변환해 올려 주세요.`
+          );
+        }
+        if (isHwpxFile(file) || isDocxFile(file)) {
+          const parsed = isHwpxFile(file) ? await parseHwpxFile(file) : await parseDocxFile(file);
+          const imported = extractExamProblemsFromDocument(parsed);
+          if (!imported.length) {
+            throw new Error(`${file.name}: 문서에서 문항 텍스트를 찾지 못했습니다.`);
+          }
+          change(d => ({
+            ...d,
+            title: d.title || file.name.replace(/\.(hwpx|docx)$/i, ""),
+            problems: [
+              ...d.problems,
+              ...imported.map((p, idx) => ({
+                ...p,
+                number: p.number || String(d.problems.length + idx + 1),
+              })),
+            ],
+          }));
+          addedDocProblems += imported.length;
+          continue;
+        }
         const pages = await readSource(file);
-        if (sources.length + added + pages.length > 30) {
+        if (sources.length + addedPages + pages.length > 30) {
           throw new Error("한 번에 최대 30페이지까지 올릴 수 있습니다.");
         }
-        added += pages.length;
+        addedPages += pages.length;
         setSources(prev => [...prev, ...pages]);
         setSourceId(pages[0]?.id ?? "");
       }
-      setTab("source");
-      setMessage("인식할 페이지를 선택하고 ‘선택 페이지 OCR 인식’을 눌러 주세요.");
+      if (addedDocProblems > 0 && addedPages === 0) {
+        setTab("edit");
+        setMessage(`한글/워드 문서에서 ${addedDocProblems}문항을 0토큰으로 바로 불러왔습니다. 수식과 선지를 확인해 주세요.`);
+      } else if (addedDocProblems > 0) {
+        setTab("source");
+        setMessage(`문서 ${addedDocProblems}문항 불러오기 완료 · 나머지 이미지/PDF ${addedPages}쪽은 ‘선택 페이지 OCR 인식’을 눌러 주세요.`);
+      } else {
+        setTab("source");
+        setMessage("인식할 페이지를 선택하고 ‘선택 페이지 OCR 인식’을 눌러 주세요.");
+      }
     } catch (e) {
       setError(e instanceof Error ? e.message : "파일을 읽지 못했습니다.");
     } finally {
@@ -938,11 +980,11 @@ export default function TypingStudioWorkspace() {
                   <Upload size={22} className="text-accent" />
                   <strong className="text-xs font-semibold text-black">시험지 파일 올리기</strong>
                   <span className="font-mono-tabular text-[10px] text-[#757575]">
-                    PDF · JPG · PNG · WebP / 최대 30MB · 30쪽
+                    PDF · HWPX · DOCX · JPG · PNG · WebP · HEIC
                   </span>
                   <input
                     type="file"
-                    accept="application/pdf,image/png,image/jpeg,image/webp"
+                    accept="application/pdf,.hwpx,.docx,.heic,.heif,image/png,image/jpeg,image/webp,image/heic,image/heif"
                     multiple
                     className="absolute inset-0 h-full w-full cursor-pointer opacity-0"
                     onChange={e => {
