@@ -158,10 +158,8 @@ function summarizeAction(action: AiActionPayload): string {
       return `${action.targetClassName || "선택 학생"} 카카오톡 발송 초안 큐 생성`;
     case "request_kakao_dispatch":
       return `카카오톡 실제 일괄 발송 실행 (최종 승인 필요)`;
-    case "add_memo": {
-      const catLabel = action.category === "handoff" ? "인수인계" : action.category === "plan" ? "계획" : "할 일";
-      return `[${catLabel}] 메모 추가: '${action.title}'`;
-    }
+    case "add_memo":
+      return `달력 메모 추가${action.dueDate ? ` (${action.dueDate})` : ""}: '${action.title}'`;
     case "toggle_memo":
       return `메모 상태 변경${action.titleKeyword ? `: '${action.titleKeyword}'` : ""}`;
     case "bulk_import_roster":
@@ -487,7 +485,7 @@ function applyActionToState(prev: UnideskState, action: AiActionPayload): Unides
         category: action.category || "todo",
         title: action.title.trim(),
         content: (action.content || "").trim(),
-        dueDate: action.dueDate || undefined,
+        dueDate: action.dueDate || today,
         done: false,
         pinned: Boolean(action.pinned),
         authorName: "AI 코파일럿",

@@ -400,28 +400,42 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
     }
   }
 
-  // 6.5 Memo / Todo / Handoff / Plan reading & creation
+  // 6.5 Calendar Memo / Todo / Handoff / Plan reading & creation
   const memos = body.snapshot?.memos || [];
-  if (/메모|할\s*일|투두|todo|인수인계|계획|일정/i.test(p)) {
+  if (/메모|할\s*일|투두|todo|인수인계|계획|일정|달력|캘린더/i.test(p)) {
     const isAddMemo = /추가|적어|기록|등록|남겨|저장/.test(p);
     const isCompleteMemo = /완료|끝났|체크|처리했/.test(p);
     const isBriefing = /뭐\s*있|알려|요약|브리핑|확인|보여|남았/.test(p);
 
     if (isAddMemo) {
-      const category = /인수인계/.test(p) ? "handoff" : /계획|예정|다음\s*주|이번\s*달/.test(p) ? "plan" : "todo";
+      const now = new Date();
+      let targetDate = now.toISOString().slice(0, 10);
+      if (/내일/.test(p)) {
+        const d = new Date(now.getTime() + 86_400_000);
+        targetDate = d.toISOString().slice(0, 10);
+      } else if (/모레/.test(p)) {
+        const d = new Date(now.getTime() + 2 * 86_400_000);
+        targetDate = d.toISOString().slice(0, 10);
+      } else {
+        const md = p.match(/(\d{1,2})\s*(?:월|\/)\s*(\d{1,2})\s*일?/);
+        if (md) {
+          targetDate = `${now.getFullYear()}-${String(Number(md[1])).padStart(2, "0")}-${String(Number(md[2])).padStart(2, "0")}`;
+        }
+      }
       const cleanedTitle = p
-        .replace(/(?:오늘\s*)?(?:할\s*일|메모|인수인계|앞으로\s*계획|계획)에?\s*/g, "")
+        .replace(/(?:오늘|내일|모레|\d{1,2}\s*(?:월|\/)\s*\d{1,2}\s*일?)\s*(?:에)?\s*/g, "")
+        .replace(/(?:달력|캘린더)?\s*(?:할\s*일|메모|인수인계|앞으로\s*계획|계획|일정)에?\s*/g, "")
         .replace(/(?:추가해줘|적어둬|적어줘|기록해줘|등록해줘|남겨줘|저장해줘|추가|등록)\s*$/g, "")
         .trim();
       if (cleanedTitle) {
         actions.push({
           type: "add_memo",
-          category,
+          category: "todo",
           title: cleanedTitle.slice(0, 120),
+          dueDate: targetDate,
           pinned: /중요|고정|필수/.test(p),
         });
-        const label = category === "handoff" ? "인수인계" : category === "plan" ? "계획" : "오늘 할 일";
-        notes.push(`**${label}** 메모에 **"${cleanedTitle}"** 항목을 추가했습니다.`);
+        notes.push(`**${targetDate}** 달력 메모에 **"${cleanedTitle}"** 항목을 추가했습니다.`);
       }
     } else if (isCompleteMemo && memos.length > 0) {
       const matched = memos.find(m => !m.done && (p.includes(m.title) || m.title.split(" ").some(w => w.length >= 2 && p.includes(w))));
@@ -433,16 +447,15 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
       const openMemos = memos.filter(m => !m.done);
       if (openMemos.length === 0) {
         return {
-          reply: "현재 남아 있는 미완료 메모·할 일·인수인계가 없습니다. 새로 추가하려면 *\"인수인계에 고1 보강 일정 적어둬\"*처럼 말씀해 주세요.",
+          reply: "현재 달력에 남아 있는 미완료 메모가 없습니다. *\"내일 고1 보강 일정 메모 적어둬\"*처럼 말씀해 주시면 달력에 바로 등록해 드립니다.",
           actions: [],
         };
       }
-      const catKor = (c: string) => (c === "handoff" ? "인수인계" : c === "plan" ? "계획" : "할 일");
       const summaryLines = openMemos
         .slice(0, 10)
-        .map(m => `• [${catKor(m.category)}${m.pinned ? " · 중요" : ""}] **${m.title}**${m.dueDate ? ` (~${m.dueDate})` : ""}${m.content ? ` — ${m.content}` : ""}`);
+        .map(m => `• [${m.dueDate || "날짜 미정"}${m.pinned ? " · 중요" : ""}] **${m.title}**${m.content ? ` — ${m.content}` : ""}`);
       return {
-        reply: `현재 미완료 메모 **${openMemos.length}건**을 정리해 드립니다:\n${summaryLines.join("\n")}`,
+        reply: `현재 달력에 남아 있는 메모 **${openMemos.length}건**입니다:\n${summaryLines.join("\n")}`,
         actions: [],
       };
     }
@@ -493,7 +506,7 @@ ${body.snapshot?.settings?.aiPersonaPrompt ? `\n[학원 커스텀 지침] ${body
 9. { "type": "patch_exam_style", "style": { "title"?: "", "columns"?: 2, "headerStyle"?: "suneung|modern|clinic|minimal" } }
 10. { "type": "prepare_kakao_batch", "targetClassName"?: "", "templateId"?: "", "messageTemplate": "안녕하세요 {{student.name}} 학부모님..." }
 11. { "type": "request_kakao_dispatch" }
-12. { "type": "add_memo", "category": "todo|handoff|plan", "title": "메모 제목", "content"?: "상세 내용", "dueDate"?: "YYYY-MM-DD", "pinned"?: false }
+12. { "type": "add_memo", "category": "todo", "title": "메모 제목", "content"?: "상세 내용", "dueDate": "YYYY-MM-DD (오늘/내일/특정 날짜)", "pinned"?: false }
 13. { "type": "toggle_memo", "memoId"?: "", "titleKeyword"?: "", "done"?: true }
 14. { "type": "bulk_import_roster", "students": [{ "className": "반이름", "name": "학생명", "grade"?: "고1", "schoolName"?: "", "parentKakaoName"?: "", "parentPhone"?: "", "aiMemo"?: "" }] }
 

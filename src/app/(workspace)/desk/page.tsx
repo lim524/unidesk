@@ -25,7 +25,6 @@ export default function TodayDeskPage() {
   } = useUnidesk();
   const [quickCmd, setQuickCmd] = useState("");
   const [quickMemoTitle, setQuickMemoTitle] = useState("");
-  const [quickMemoCat, setQuickMemoCat] = useState<"todo" | "handoff" | "plan">("todo");
 
   useEffect(() => {
     if (!hydrated) return;
@@ -305,14 +304,14 @@ export default function TodayDeskPage() {
             </div>
           </div>
 
-          {/* Compact Live Memo & Handoff Strip (AI-Synced) */}
+          {/* Compact Live Calendar Memo Strip (AI-Synced) */}
           <div>
             <div className="flex items-center justify-between border-b border-[#E8E8E8] pb-3">
               <span className="font-mono-tabular text-[11px] font-semibold text-black">
-                MEMO &amp; HANDOFF · AI SYNCED
+                CALENDAR MEMO · AI SYNCED
               </span>
               <Link href="/memo" className="text-[11px] text-[#757575] hover:text-black">
-                전체 메모 →
+                달력 보기 →
               </Link>
             </div>
 
@@ -321,31 +320,26 @@ export default function TodayDeskPage() {
                 e.preventDefault();
                 if (!quickMemoTitle.trim()) return;
                 addMemoDirect({
-                  category: quickMemoCat,
+                  category: "todo",
                   title: quickMemoTitle.trim(),
                   content: "",
+                  dueDate: today,
                   done: false,
-                  pinned: quickMemoCat === "handoff",
+                  pinned: false,
                   authorName: state.settings.directorName,
                 });
                 setQuickMemoTitle("");
               }}
               className="mt-3 flex items-center gap-2 border-b border-[#D1D1D1] pb-2 focus-within:border-black"
             >
-              <select
-                value={quickMemoCat}
-                onChange={e => setQuickMemoCat(e.target.value as "todo" | "handoff" | "plan")}
-                className="bg-transparent font-mono-tabular text-[10px] font-semibold text-black focus:outline-none"
-              >
-                <option value="todo">할 일</option>
-                <option value="handoff">인수인계</option>
-                <option value="plan">계획</option>
-              </select>
+              <span className="font-mono-tabular text-[10px] font-semibold text-[#757575]">
+                {dayjs(today).format("MM/DD")}
+              </span>
               <input
                 type="text"
                 value={quickMemoTitle}
                 onChange={e => setQuickMemoTitle(e.target.value)}
-                placeholder="할 일 · 인수인계 빠르게 남기기…"
+                placeholder="오늘 메모 · 인수인계 빠르게 남기기…"
                 className="flex-1 bg-transparent text-xs text-black placeholder:text-[#A9A9A9] focus:outline-none"
               />
               <button
@@ -359,13 +353,16 @@ export default function TodayDeskPage() {
 
             {(state.memos || []).filter(m => !m.done).length === 0 ? (
               <p className="py-4 text-xs text-[#757575]">
-                남아 있는 할 일·인수인계가 없습니다. 메모를 남기면 AI 코파일럿도 바로 인지합니다.
+                남아 있는 메모가 없습니다. 달력에 메모를 남기면 AI 코파일럿도 바로 인지합니다.
               </p>
             ) : (
               <div>
                 {(state.memos || [])
                   .filter(m => !m.done)
-                  .sort((a, b) => Number(b.pinned) - Number(a.pinned))
+                  .sort((a, b) => {
+                    if (a.pinned !== b.pinned) return a.pinned ? -1 : 1;
+                    return (a.dueDate || a.createdAt).localeCompare(b.dueDate || b.createdAt);
+                  })
                   .slice(0, 5)
                   .map(m => (
                     <div
@@ -382,8 +379,8 @@ export default function TodayDeskPage() {
                         </span>
                         <span className="truncate text-black">{m.title}</span>
                       </button>
-                      <span className="shrink-0 font-mono-tabular text-[9px] text-[#757575]">
-                        {m.category === "handoff" ? "HANDOFF" : m.category === "plan" ? "PLAN" : "TODO"}
+                      <span className="shrink-0 font-mono-tabular text-[10px] text-[#757575]">
+                        {dayjs(m.dueDate || m.createdAt.slice(0, 10)).format("MM/DD")}
                       </span>
                     </div>
                   ))}
