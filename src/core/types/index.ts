@@ -120,6 +120,7 @@ export interface CustomFieldSpec {
 
 export type BlockType =
   | "hero_header"
+  | "callout_banner"
   | "kpi_strip"
   | "competency_radar"
   | "data_chart"
@@ -156,6 +157,9 @@ export interface TemplateSection {
   id: string;
   type: BlockType;
   title: string;
+  subtitle?: string;
+  content?: string;
+  badgeText?: string;
   colSpan: 4 | 6 | 8 | 12;
   visible: boolean;
   customFieldKeys?: string[];
@@ -212,11 +216,17 @@ export interface UniversalTemplateDSL {
     primaryColor: string;
     secondaryColor: string;
     accentColor: string;
+    tintColor?: string;
+    badgeBgColor?: string;
+    badgeTextColor?: string;
     textColor: string;
     mutedTextColor: string;
     surfaceColor: string;
     cardBorderColor: string;
+    borderWidthPx?: number;
     radiusPx: number;
+    headerStyle?: "clean" | "poster_grid" | "banner_bar";
+    sectionHeaderStyle?: "line" | "bar" | "pill";
   };
   branding: {
     academyName: string;

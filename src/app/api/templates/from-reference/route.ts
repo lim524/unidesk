@@ -8,10 +8,74 @@ import {
 } from "@/core/blocks/academy-blocks";
 import type {
   AcademyBlockConfig,
+  BlockType,
   TemplateCategory,
+  TemplateSection,
   UniversalTemplate,
   UniversalTemplateDSL,
 } from "@/core/types";
+
+const ALLOWED_BLOCK_TYPES = new Set<BlockType>([
+  "hero_header",
+  "callout_banner",
+  "kpi_strip",
+  "competency_radar",
+  "data_chart",
+  "score_chart",
+  "progress_tracker",
+  "wrong_clinic",
+  "academy_blocks_summary",
+  "exam_dna",
+  "custom_kv_grid",
+  "feedback_box",
+  "footer_notice",
+]);
+
+function coerceBlockType(rawType: unknown): BlockType {
+  const s = String(rawType || "").trim().toLowerCase();
+  if (ALLOWED_BLOCK_TYPES.has(s as BlockType)) return s as BlockType;
+  if (/hero|header|title/.test(s)) return "hero_header";
+  if (/callout|banner|topic|theme|subject/.test(s)) return "callout_banner";
+  if (/kpi|metric|stat|summary_strip/.test(s)) return "kpi_strip";
+  if (/wrong|clinic/.test(s)) return "wrong_clinic";
+  if (/chart|graph|score|trend/.test(s)) return "data_chart";
+  if (/progress|book|curriculum/.test(s)) return "progress_tracker";
+  if (/dna|exam/.test(s)) return "exam_dna";
+  if (/radar|competency/.test(s)) return "competency_radar";
+  if (/feedback|comment|conclusion|takeaway|note/.test(s)) return "feedback_box";
+  if (/footer|bottom/.test(s)) return "footer_notice";
+  return "custom_kv_grid";
+}
+
+function sanitizeSections(
+  rawSections: unknown,
+  fallbackSections: TemplateSection[]
+): TemplateSection[] {
+  if (!Array.isArray(rawSections) || rawSections.length === 0) {
+    return fallbackSections;
+  }
+  const cleaned: TemplateSection[] = [];
+  rawSections.forEach((raw, idx) => {
+    if (!raw || typeof raw !== "object") return;
+    const obj = raw as Record<string, unknown>;
+    const type = coerceBlockType(obj.type);
+    const id = typeof obj.id === "string" && obj.id.trim() ? obj.id.trim() : `sec-${idx + 1}`;
+    const title = typeof obj.title === "string" ? obj.title : "";
+    const colSpan =
+      obj.colSpan === 4 || obj.colSpan === 6 || obj.colSpan === 8 || obj.colSpan === 12
+        ? obj.colSpan
+        : 12;
+    cleaned.push({
+      ...(obj as unknown as TemplateSection),
+      id,
+      type,
+      title,
+      colSpan,
+      visible: obj.visible !== false,
+    });
+  });
+  return cleaned.length > 0 ? cleaned : fallbackSections;
+}
 
 export const maxDuration = 60;
 
@@ -347,6 +411,12 @@ export async function POST(req: NextRequest) {
     : "";
 
   // Step 1: Vision/Document decomposition -> UniversalTemplateDSL + text-free visual asset prompt
+  const renderModeHint = body.baseTemplate
+    ? body.baseTemplate.dsl.renderMode
+    : ["seasonal_greeting", "notice_poster", "exam_cover", "other"].includes(body.category)
+      ? "layers"
+      : "blocks";
+
   const aiRes = await callGeminiJson<{
     name?: string;
     description?: string;
@@ -356,20 +426,77 @@ export async function POST(req: NextRequest) {
   }>({
     task: "vision_extract",
     systemInstruction: `당신은 학원 디자인 템플릿 아키텍트입니다.
-사용자가 업로드한 기존 보고서·양식 파일(이미지/PDF/HWPX/DOCX/TXT) 또는 기존 템플릿과 요청(카테고리: ${body.category})을 분석하여:
-1) 텍스트/데이터 영역과 배경/일러스트 영역을 분리하고
-2) 재사용 가능한 UniversalTemplateDSL JSON과 텍스트-프리 배경/일러스트 프롬프트(visualAssetPrompt)를 생성하세요.
-3) 한국어 가독성과 모바일 카톡 열람 비율을 고려한 Visual Self-Critique 보정 메모(selfCritiqueNote)를 포함하세요.${blockPolicyInstruction}${remixInstruction}
+사용자가 업로드한 참조 이미지·기존 보고서 파일(이미지/PDF/HWPX/DOCX/TXT) 또는 기존 템플릿과 요청(카테고리: ${body.category})을 정밀 분석하여, 참조 이미지의 **시각 스타일(색상, 굵은 테두리, 노란/파란 배너 바, 그리드 헤더, 모서리 각도)**을 그대로 살린 편집 가능한 UniversalTemplateDSL JSON을 생성하세요.
 
-반드시 아래 JSON 구조로 반환하세요:
+[필수 시각 스타일 분석 규칙]
+1. 참조 이미지가 표·탐구 보고서·워크시트·인포그래픽처럼 **검은 테두리 박스 + 컬러 섹션 바(예: 노란색 #FACC15, 하늘색 #DBEAFE)** 스타일이면 반드시 아래처럼 지정하세요:
+   - theme.headerStyle: "poster_grid" (좌우 프레임+중앙 굵은 타이틀) 또는 "banner_bar"
+   - theme.sectionHeaderStyle: "bar" (풀폭 컬러 헤더 바)
+   - theme.primaryColor: 참조 이미지의 대표 배너 색상 (예: "#FACC15")
+   - theme.tintColor: 보조 강조/주제 바 배경색 (예: "#DBEAFE" 또는 "#FEF9C3")
+   - theme.cardBorderColor: "#111111" (굵은 테두리 디자인일 경우)
+   - theme.borderWidthPx: 2, theme.radiusPx: 0 (각진 포스터/표 디자인일 경우)
+   - canvas.backgroundColor: "#FFFFFF" (불필요한 그라데이션 넣지 말 것!)
+2. 참조 이미지가 깔끔한 모던 리포트면 headerStyle: "clean", sectionHeaderStyle: "line", borderWidthPx: 1, radiusPx: 12 로 지정하세요.
+3. sections 배열의 각 항목은 반드시 "visible": true 를 포함하고, type 은 오직 아래 허용 값만 사용하세요:
+   "hero_header" | "callout_banner" | "kpi_strip" | "wrong_clinic" | "data_chart" | "progress_tracker" | "academy_blocks_summary" | "custom_kv_grid" | "feedback_box" | "footer_notice"
+4. 참조 이미지의 주제 배너(예: [탐구 주제] ...)는 type: "callout_banner" 로, 단계별/핵심 내용 카드(예: 탐구 동기·절차·알게 된 점)는 type: "custom_kv_grid" + customFields(defaultValue 포함)로 구성하세요.${blockPolicyInstruction}${remixInstruction}
+
+반드시 아래 정확한 JSON 형식으로 반환하세요:
 {
   "name": "템플릿 이름",
   "description": "한 줄 설명",
-  "visualAssetPrompt": "NO text/letters. Clean background illustration matching reference mood... (기존 템플릿 텍스트/색상만 수정할 때는 빈 문자열 가능)",
-  "selfCritiqueNote": "시각 검수 및 여백·색감 보정 내역",
-  "dsl": { ... UniversalTemplateDSL (schemaVersion: 2, category: "${body.category}", renderMode: "${body.baseTemplate ? body.baseTemplate.dsl.renderMode : ["seasonal_greeting", "notice_poster", "exam_cover", "other"].includes(body.category) ? "layers" : "blocks"}") ... }
+  "visualAssetPrompt": "${renderModeHint === "layers" ? "NO text/letters. Clean background illustration matching reference mood..." : ""}",
+  "selfCritiqueNote": "참조 이미지의 색상·테두리·배너 구조를 반영한 시각 보정 내역",
+  "dsl": {
+    "schemaVersion": 2,
+    "category": "${body.category}",
+    "renderMode": "${renderModeHint}",
+    "format": "a4_portrait",
+    "canvas": {
+      "widthPx": 680,
+      "minHeightPx": 920,
+      "paddingPx": 26,
+      "sectionGapPx": 14,
+      "backgroundColor": "#FFFFFF"
+    },
+    "theme": {
+      "fontFamily": "'Pretendard Variable', sans-serif",
+      "primaryColor": "#FACC15",
+      "secondaryColor": "#111111",
+      "accentColor": "#2563EB",
+      "tintColor": "#DBEAFE",
+      "badgeBgColor": "#111111",
+      "badgeTextColor": "#FFFFFF",
+      "textColor": "#111111",
+      "mutedTextColor": "#555555",
+      "surfaceColor": "#FFFFFF",
+      "cardBorderColor": "#111111",
+      "borderWidthPx": 2,
+      "radiusPx": 0,
+      "headerStyle": "poster_grid",
+      "sectionHeaderStyle": "bar"
+    },
+    "branding": {
+      "academyName": "${body.academyName || "유니데스크"}",
+      "badgeText": "REPORT",
+      "titleTemplate": "문서 메인 타이틀",
+      "subtitleTemplate": "부제목",
+      "footerText": "${body.academyName || "유니데스크"}"
+    },
+    "customFields": [
+      { "key": "topic_line", "label": "핵심 주제", "type": "text", "defaultValue": "핵심 주제 문구" }
+    ],
+    "sections": [
+      { "id": "s1", "type": "hero_header", "title": "헤더", "colSpan": 12, "visible": true },
+      { "id": "s2", "type": "callout_banner", "title": "핵심 주제", "badgeText": "핵심 주제", "customFieldKeys": ["topic_line"], "colSpan": 12, "visible": true },
+      { "id": "s3", "type": "kpi_strip", "title": "오늘 수업 한눈에", "colSpan": 12, "visible": true },
+      { "id": "s4", "type": "data_chart", "title": "최근 테스트 성취도", "colSpan": 12, "visible": true, "dataQuery": { "source": "exams", "limit": 5 }, "chartConfig": { "chartType": "bar", "showValueLabels": true, "unitSuffix": "점" } },
+      { "id": "s5", "type": "feedback_box", "title": "종합 코멘트", "colSpan": 12, "visible": true }
+    ]
+  }
 }`,
-    userPrompt: `학원명: ${body.academyName || "유니데스크 수학연구소"}\n카테고리: ${body.category}\n사용자 요청: ${body.prompt || (body.baseTemplate ? "기존 템플릿을 깔끔하게 업그레이드해 주세요." : "업로드한 기존 보고서·양식의 구조와 디자인을 살린 편집 가능한 템플릿을 만들어 주세요.")}${extractedDocContext}`,
+    userPrompt: `학원명: ${body.academyName || "유니데스크 수학연구소"}\n카테고리: ${body.category}\n사용자 요청: ${body.prompt || (body.baseTemplate ? "기존 템플릿을 깔끔하게 업그레이드해 주세요." : "업로드한 참조 이미지의 색상·테두리·배너·레이아웃 느낌을 최대한 똑같이 살린 편집 가능한 템플릿을 만들어 주세요.")}${extractedDocContext}`,
     imageBase64: body.imageBase64,
     imageMimeType: body.imageMimeType,
   });
@@ -389,32 +516,57 @@ export async function POST(req: NextRequest) {
     );
   }
 
+  const aiDsl = aiRes.data.dsl;
+  const resolvedRenderMode =
+    aiDsl.renderMode === "layers" || aiDsl.renderMode === "blocks"
+      ? aiDsl.renderMode
+      : fallback.template.dsl.renderMode;
+
+  const mergedCanvas = {
+    ...fallback.template.dsl.canvas,
+    ...(aiDsl.canvas || {}),
+  };
+  // Do not leak default blue fallback gradient onto clean solid-background blocks templates
+  if (
+    resolvedRenderMode === "blocks" &&
+    aiDsl.canvas?.backgroundColor &&
+    !aiDsl.canvas?.backgroundGradient
+  ) {
+    delete mergedCanvas.backgroundGradient;
+  }
+
   const mergedDsl: UniversalTemplateDSL = {
     ...fallback.template.dsl,
-    ...aiRes.data.dsl,
+    ...aiDsl,
     schemaVersion: 2,
     category: body.category,
-    canvas: {
-      ...fallback.template.dsl.canvas,
-      ...(aiRes.data.dsl.canvas || {}),
-    },
+    renderMode: resolvedRenderMode,
+    canvas: mergedCanvas,
     theme: {
       ...fallback.template.dsl.theme,
-      ...(aiRes.data.dsl.theme || {}),
+      ...(aiDsl.theme || {}),
     },
     branding: {
       ...fallback.template.dsl.branding,
-      ...(aiRes.data.dsl.branding || {}),
+      ...(aiDsl.branding || {}),
     },
     customFields:
-      Array.isArray(aiRes.data.dsl.customFields) && aiRes.data.dsl.customFields.length > 0
-        ? aiRes.data.dsl.customFields
+      Array.isArray(aiDsl.customFields) && aiDsl.customFields.length > 0
+        ? aiDsl.customFields
         : fallback.template.dsl.customFields,
+    sections:
+      resolvedRenderMode === "blocks"
+        ? sanitizeSections(aiDsl.sections, fallback.template.dsl.sections || [])
+        : aiDsl.sections,
+    layers:
+      resolvedRenderMode === "layers" && Array.isArray(aiDsl.layers) && aiDsl.layers.length > 0
+        ? aiDsl.layers
+        : fallback.template.dsl.layers,
   };
 
-  // Step 2: Nano Banana 3 text-free background/illustration generation
-  let visualModelUsed = "nano-banana-3";
-  if (aiRes.data.visualAssetPrompt) {
+  // Step 2: Text-free background illustration generation ONLY for layers-mode cards/posters
+  let visualModelUsed = "layout-engine";
+  if (resolvedRenderMode === "layers" && aiRes.data.visualAssetPrompt) {
     const visual = await callNanoBananaVisual({
       prompt: aiRes.data.visualAssetPrompt,
       referenceImageBase64: body.imageBase64,

@@ -31,6 +31,24 @@ interface RendererProps {
   blockConfig?: AcademyBlockConfig;
 }
 
+function isLightColor(hex?: string): boolean {
+  if (!hex || !hex.startsWith("#")) return false;
+  const clean = hex.slice(1);
+  const full =
+    clean.length === 3
+      ? clean
+          .split("")
+          .map(c => c + c)
+          .join("")
+      : clean.slice(0, 6);
+  if (full.length !== 6) return false;
+  const r = parseInt(full.slice(0, 2), 16);
+  const g = parseInt(full.slice(2, 4), 16);
+  const b = parseInt(full.slice(4, 6), 16);
+  if ([r, g, b].some(Number.isNaN)) return false;
+  return (0.299 * r + 0.587 * g + 0.114 * b) / 255 > 0.62;
+}
+
 function interpolate(
   text: string,
   ctx: {
@@ -873,7 +891,7 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
         reportCustomBlocks.length > 0);
 
     let sectionsToRender: TemplateSection[] = (dsl.sections || []).filter(s => {
-      if (!s.visible) return false;
+      if (s.visible === false) return false;
       if (!shouldSyncBlocks) return true;
       if (s.type === "wrong_clinic" && !showBlock("wrong_clinic")) return false;
       if (s.type === "progress_tracker" && !showBlock("progress")) return false;
@@ -889,6 +907,17 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
       }
       return true;
     });
+
+    // Safety net: never leave a blocks-mode template completely blank
+    if (sectionsToRender.length === 0) {
+      sectionsToRender = [
+        { id: "fallback-hero", type: "hero_header", title: "헤더", colSpan: 12, visible: true },
+        ...(dsl.customFields.length > 0
+          ? [{ id: "fallback-kv", type: "custom_kv_grid" as const, title: "핵심 내용", colSpan: 12 as const, visible: true }]
+          : []),
+        { id: "fallback-fb", type: "feedback_box", title: "종합 코멘트", colSpan: 12, visible: true },
+      ];
+    }
 
     // If synced & extra blocks (attitude / vocab / customBlocks) are enabled for reports,
     // automatically inject the summary section right before feedback_box/footer if not already present.
@@ -917,15 +946,84 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
       }
     }
 
-    const SectionHeading = ({ title, right }: { title: string; right?: string }) => (
-      <div className="mb-2 flex items-center justify-between">
-        <div className="flex items-center gap-2 text-[13px] font-extrabold text-[#191F28]">
-          <span className="inline-block h-[2.5px] w-3 rounded-full" style={{ backgroundColor: accent }} />
-          <span>{title}</span>
+    // Dynamic visual tokens extracted from the template theme (honors poster/worksheet/clean designs!)
+    const primary = theme.primaryColor || accent;
+    const primaryFg = isLightColor(primary) ? "#111111" : "#FFFFFF";
+    const borderColor = theme.cardBorderColor || "#E5E8EB";
+    const borderWidth = Math.max(1, Math.min(3, theme.borderWidthPx ?? (theme.headerStyle === "poster_grid" ? 2 : 1)));
+    const cardRadius = Math.max(0, Math.min(24, theme.radiusPx ?? 12));
+    const surfaceBg = theme.surfaceColor || "#FFFFFF";
+    const tintBg = theme.tintColor || (isLightColor(primary) ? "#EFF6FF" : "#F4F8FF");
+    const badgeBg = theme.badgeBgColor || (theme.headerStyle === "poster_grid" ? "#111111" : "#F8FBFF");
+    const badgeFg = theme.badgeTextColor || (theme.headerStyle === "poster_grid" ? "#FFFFFF" : accent);
+    const headerStyle = theme.headerStyle || "clean";
+    const sectionHeaderStyle =
+      theme.sectionHeaderStyle || (headerStyle === "poster_grid" ? "bar" : "line");
+    const isPoster = headerStyle === "poster_grid" || sectionHeaderStyle === "bar";
+    const cardBoxStyle: React.CSSProperties = {
+      backgroundColor: surfaceBg,
+      border: `${borderWidth}px solid ${borderColor}`,
+      borderRadius: cardRadius,
+    };
+
+    const SectionHeading = ({ title, right }: { title: string; right?: string }) => {
+      if (sectionHeaderStyle === "bar") {
+        return (
+          <div
+            className="flex items-center justify-between px-3.5 py-2"
+            style={{
+              backgroundColor: primary,
+              color: primaryFg,
+              border: `${borderWidth}px solid ${borderColor}`,
+              borderBottomWidth: 0,
+              borderTopLeftRadius: cardRadius,
+              borderTopRightRadius: cardRadius,
+            }}
+          >
+            <span className="text-[12.5px] font-extrabold tracking-[-0.01em]">{title}</span>
+            {right && (
+              <span className="text-[10px] font-bold opacity-80">{right}</span>
+            )}
+          </div>
+        );
+      }
+      if (sectionHeaderStyle === "pill") {
+        return (
+          <div className="mb-2 flex items-center justify-between">
+            <span
+              className="inline-flex items-center px-3 py-1 text-[11.5px] font-extrabold"
+              style={{
+                backgroundColor: primary,
+                color: primaryFg,
+                borderRadius: Math.max(4, cardRadius),
+              }}
+            >
+              {title}
+            </span>
+            {right && <span className="text-[10.5px] font-medium text-[#8B95A1]">{right}</span>}
+          </div>
+        );
+      }
+      return (
+        <div className="mb-2 flex items-center justify-between">
+          <div className="flex items-center gap-2 text-[13px] font-extrabold" style={{ color: theme.textColor || "#191F28" }}>
+            <span className="inline-block h-[2.5px] w-3 rounded-full" style={{ backgroundColor: accent }} />
+            <span>{title}</span>
+          </div>
+          {right && <span className="text-[10.5px] font-medium text-[#8B95A1]">{right}</span>}
         </div>
-        {right && <span className="text-[10.5px] font-medium text-[#8B95A1]">{right}</span>}
-      </div>
-    );
+      );
+    };
+
+    const attachedCardStyle: React.CSSProperties =
+      sectionHeaderStyle === "bar"
+        ? {
+            backgroundColor: surfaceBg,
+            border: `${borderWidth}px solid ${borderColor}`,
+            borderBottomLeftRadius: cardRadius,
+            borderBottomRightRadius: cardRadius,
+          }
+        : cardBoxStyle;
 
     const ringRadius = 25;
     const ringCirc = 2 * Math.PI * ringRadius;
@@ -943,15 +1041,147 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
         style={{
           ...backgroundStyle,
           minHeight: effectiveMinHeight,
-          backgroundColor: "#FFFFFF",
-          border: "1px solid #E5E8EB",
-          color: "#191F28",
+          backgroundColor: canvas.backgroundColor || "#FFFFFF",
+          border: `${borderWidth}px solid ${borderColor}`,
+          color: theme.textColor || "#191F28",
         }}
         className="relative overflow-hidden shadow-lg"
       >
-        <div className="space-y-5">
+        <div className={isPoster ? "space-y-3.5" : "space-y-5"}>
           {sectionsToRender.map(sec => {
             if (sec.type === "hero_header") {
+              const resolvedTitle = interpolate(
+                branding.titleTemplate || `${ctx.academyName} · 일일 리포트`,
+                ctx
+              );
+              const resolvedSub = branding.subtitleTemplate
+                ? interpolate(branding.subtitleTemplate, ctx)
+                : "";
+
+              if (headerStyle === "poster_grid") {
+                return (
+                  <div key={sec.id} className="grid grid-cols-12 gap-2">
+                    {/* Left decorative motif column */}
+                    <div className="col-span-2 grid grid-rows-2 gap-2">
+                      <div
+                        className="flex items-center justify-center text-[18px] font-black"
+                        style={{
+                          backgroundColor: "#FAFAFA",
+                          border: `${borderWidth}px solid ${borderColor}`,
+                          borderRadius: cardRadius,
+                          color: primary === "#111111" ? "#111111" : accent,
+                        }}
+                      >
+                        ✦
+                      </div>
+                      <div
+                        className="flex items-center justify-center font-mono-tabular text-[11px] font-extrabold"
+                        style={{
+                          backgroundColor: tintBg,
+                          border: `${borderWidth}px solid ${borderColor}`,
+                          borderRadius: cardRadius,
+                          color: "#111111",
+                        }}
+                      >
+                        {reportDateStr.slice(5)}
+                      </div>
+                    </div>
+
+                    {/* Center bold title frame */}
+                    <div
+                      className="col-span-7 flex flex-col items-center justify-center px-4 py-4 text-center"
+                      style={{
+                        backgroundColor: surfaceBg,
+                        border: `${borderWidth}px solid ${borderColor}`,
+                        borderRadius: cardRadius,
+                      }}
+                    >
+                      {branding.badgeText && (
+                        <span
+                          className="mb-1.5 inline-block px-2 py-0.5 font-mono-tabular text-[9.5px] font-extrabold tracking-[0.06em]"
+                          style={{ backgroundColor: badgeBg, color: badgeFg }}
+                        >
+                          {branding.badgeText}
+                        </span>
+                      )}
+                      <h1
+                        className="text-[24px] font-black leading-[1.2] tracking-[-0.03em]"
+                        style={{ color: theme.textColor || "#111111" }}
+                      >
+                        {resolvedTitle}
+                      </h1>
+                      {resolvedSub && (
+                        <p className="mt-1 text-[11px] font-semibold" style={{ color: theme.mutedTextColor || "#555555" }}>
+                          {resolvedSub}
+                        </p>
+                      )}
+                    </div>
+
+                    {/* Right info card column */}
+                    <div className="col-span-3 grid grid-rows-2 gap-2">
+                      <div
+                        className="flex flex-col items-center justify-center px-2 py-2 text-center"
+                        style={{
+                          backgroundColor: isLightColor(primary) ? `${primary}55` : tintBg,
+                          border: `${borderWidth}px solid ${borderColor}`,
+                          borderRadius: cardRadius,
+                        }}
+                      >
+                        <div className="text-[10px] font-bold text-[#333333]">{ctx.academyName}</div>
+                        <div className="mt-0.5 text-[11px] font-extrabold text-[#111111]">
+                          [{ctx.studentName}]
+                        </div>
+                      </div>
+                      <div
+                        className="flex flex-col items-center justify-center px-2 py-1.5 text-center"
+                        style={{
+                          backgroundColor: surfaceBg,
+                          border: `${borderWidth}px solid ${borderColor}`,
+                          borderRadius: cardRadius,
+                        }}
+                      >
+                        <div className="text-[10px] font-bold text-[#555555]">{student?.grade || "재원생"}</div>
+                        <div className="truncate text-[10px] font-semibold text-[#111111]">{ctx.className}</div>
+                      </div>
+                    </div>
+                  </div>
+                );
+              }
+
+              if (headerStyle === "banner_bar") {
+                return (
+                  <div
+                    key={sec.id}
+                    className="flex items-center justify-between px-5 py-4"
+                    style={{
+                      backgroundColor: primary,
+                      color: primaryFg,
+                      border: `${borderWidth}px solid ${borderColor}`,
+                      borderRadius: cardRadius,
+                    }}
+                  >
+                    <div>
+                      <span
+                        className="inline-block px-2 py-0.5 font-mono-tabular text-[9.5px] font-extrabold tracking-[0.06em]"
+                        style={{ backgroundColor: badgeBg, color: badgeFg, borderRadius: Math.min(4, cardRadius) }}
+                      >
+                        {branding.badgeText || "REPORT"}
+                      </span>
+                      <div className="mt-1.5 text-[19px] font-extrabold leading-tight tracking-[-0.02em]">
+                        {resolvedTitle}
+                      </div>
+                    </div>
+                    <div className="text-right">
+                      <div className="text-[13px] font-extrabold">{ctx.studentName}</div>
+                      <div className="text-[10.5px] opacity-85">
+                        {student?.grade || "고1"} · {ctx.className}
+                      </div>
+                      <div className="mt-0.5 font-mono-tabular text-[9.5px] opacity-75">{reportDateStr}</div>
+                    </div>
+                  </div>
+                );
+              }
+
               return (
                 <div
                   key={sec.id}
@@ -965,7 +1195,7 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
                       {branding.badgeText || "DAILY REPORT"}
                     </span>
                     <span className="text-[12.5px] font-extrabold" style={{ color: accent }}>
-                      {ctx.academyName} · 일일 리포트
+                      {resolvedTitle}
                     </span>
                   </div>
                   <div className="text-right">
@@ -979,6 +1209,46 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
                       수업일: {reportDateStr}
                     </div>
                   </div>
+                </div>
+              );
+            }
+
+            if (sec.type === "callout_banner") {
+              const firstKey = sec.customFieldKeys?.[0];
+              const fieldSpec = firstKey ? dsl.customFields.find(f => f.key === firstKey) : undefined;
+              const rawContent =
+                (firstKey ? customValues[firstKey] : undefined) ??
+                sec.content ??
+                fieldSpec?.defaultValue ??
+                branding.subtitleTemplate ??
+                sec.title;
+              const resolvedText = interpolate(String(rawContent || ""), ctx);
+              return (
+                <div
+                  key={sec.id}
+                  className="flex items-center gap-3 px-4 py-3"
+                  style={{
+                    backgroundColor: sec.style?.backgroundColor || tintBg,
+                    border: `${borderWidth}px solid ${borderColor}`,
+                    borderRadius: cardRadius,
+                  }}
+                >
+                  <span
+                    className="shrink-0 px-3 py-1 text-[11px] font-extrabold"
+                    style={{
+                      backgroundColor: badgeBg,
+                      color: badgeFg,
+                      borderRadius: Math.min(4, cardRadius),
+                    }}
+                  >
+                    {sec.badgeText || sec.title}
+                  </span>
+                  <span
+                    className="text-[13.5px] font-extrabold leading-snug"
+                    style={{ color: theme.textColor || "#111111" }}
+                  >
+                    {resolvedText}
+                  </span>
                 </div>
               );
             }
@@ -1053,7 +1323,8 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
                 <div key={sec.id}>
                   <SectionHeading title={sec.title || "오늘 수업 한눈에"} right={`${reportDateStr} 수업 요약`} />
                   <div
-                    className={`grid ${gridClass} overflow-hidden rounded-[12px] border border-[#E5E8EB] bg-white`}
+                    className={`grid ${gridClass} overflow-hidden`}
+                    style={attachedCardStyle}
                   >
                     {kpiCards.map((card, idx) => (
                       <div
@@ -1090,7 +1361,10 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
                     title={sec.title || "오늘 과제 이행과 오답 클리닉 점검"}
                     right={`${reportDateStr} 기준`}
                   />
-                  <div className="grid grid-cols-12 items-center gap-4 rounded-[12px] border border-[#E5E8EB] bg-white p-4">
+                  <div
+                    className="grid grid-cols-12 items-center gap-4 p-4"
+                    style={attachedCardStyle}
+                  >
                     <div className="col-span-7 flex items-center gap-4">
                       <div className="relative flex h-[64px] w-[64px] shrink-0 items-center justify-center">
                         <svg viewBox="0 0 64 64" className="h-[64px] w-[64px] -rotate-90">
@@ -1216,7 +1490,7 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
                         : `${SOURCE_LABELS[query.source]} · 최근 ${query.limit}회`
                     }
                   />
-                  <div className="rounded-[12px] border border-[#E5E8EB] bg-white p-4">
+                  <div className="p-4" style={attachedCardStyle}>
                     <div className="mb-3 flex items-center justify-between">
                       <span
                         className="inline-flex items-center gap-1.5 rounded-md px-2.5 py-1 text-[10.5px] font-bold"
@@ -1268,7 +1542,7 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
               return (
                 <div key={sec.id}>
                   <SectionHeading title={sec.title || "오늘 수업 진도 및 다음 과제"} right="총 1권 진행 중" />
-                  <div className="overflow-hidden rounded-[12px] border border-[#E5E8EB] bg-white">
+                  <div className="overflow-hidden" style={attachedCardStyle}>
                     <table className="w-full border-collapse text-left text-[11px]">
                       <thead>
                         <tr className="border-b border-[#E5E8EB] bg-[#F9FAFB] text-[10px] font-bold text-[#6B7684]">
@@ -1414,38 +1688,67 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
               const fields = dsl.customFields.filter(
                 f => !sec.customFieldKeys || sec.customFieldKeys.includes(f.key)
               );
+              if (fields.length === 0 && !sec.content) return null;
               return (
-                <div key={sec.id} className="grid grid-cols-2 gap-3 text-xs">
-                  {fields.map(field => {
-                    const val = customValues[field.key] ?? field.defaultValue ?? "";
-                    return (
-                      <div
-                        key={field.key}
-                        className={`rounded-[10px] border border-[#E5E8EB] bg-[#F9FAFB] px-3.5 py-2.5 ${
-                          field.type === "textarea" ? "col-span-2" : ""
-                        }`}
-                      >
-                        <div className="text-[10px] font-bold text-[#8B95A1]">{field.label}</div>
-                        {field.type === "rating5" ? (
-                          <div className="mt-1 flex items-center gap-1">
-                            {[1, 2, 3, 4, 5].map(n => (
-                              <Star
-                                key={n}
-                                size={14}
-                                className={
-                                  n <= Number(val) ? "fill-amber-400 text-amber-400" : "text-slate-300"
-                                }
-                              />
-                            ))}
-                          </div>
-                        ) : (
-                          <div className="mt-1 font-bold text-[#191F28] whitespace-pre-line">
-                            {String(val)}
-                          </div>
-                        )}
+                <div key={sec.id}>
+                  {sec.title && <SectionHeading title={sec.title} right={sec.subtitle} />}
+                  <div
+                    className="grid grid-cols-2 gap-3 p-3.5 text-xs"
+                    style={attachedCardStyle}
+                  >
+                    {sec.content && fields.length === 0 && (
+                      <div className="col-span-2 whitespace-pre-line text-[12px] leading-relaxed text-[#191F28]">
+                        {interpolate(sec.content, ctx)}
                       </div>
-                    );
-                  })}
+                    )}
+                    {fields.map(field => {
+                      const val = customValues[field.key] ?? field.defaultValue ?? "";
+                      return (
+                        <div
+                          key={field.key}
+                          className={`px-3.5 py-2.5 ${
+                            field.type === "textarea" || fields.length === 1 ? "col-span-2" : ""
+                          }`}
+                          style={{
+                            backgroundColor: isPoster ? "#FAFAFA" : "#F9FAFB",
+                            border: `1px solid ${isPoster ? borderColor : "#E5E8EB"}`,
+                            borderRadius: Math.min(10, cardRadius),
+                          }}
+                        >
+                          <div className="flex items-center gap-1.5">
+                            {isPoster && (
+                              <span
+                                className="inline-block px-1.5 py-0.5 text-[9.5px] font-extrabold"
+                                style={{ backgroundColor: primary, color: primaryFg }}
+                              >
+                                {field.label}
+                              </span>
+                            )}
+                            {!isPoster && (
+                              <span className="text-[10px] font-bold text-[#8B95A1]">{field.label}</span>
+                            )}
+                          </div>
+                          {field.type === "rating5" ? (
+                            <div className="mt-1.5 flex items-center gap-1">
+                              {[1, 2, 3, 4, 5].map(n => (
+                                <Star
+                                  key={n}
+                                  size={14}
+                                  className={
+                                    n <= Number(val) ? "fill-amber-400 text-amber-400" : "text-slate-300"
+                                  }
+                                />
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="mt-1.5 whitespace-pre-line font-semibold leading-relaxed text-[#191F28]">
+                              {interpolate(String(val), ctx)}
+                            </div>
+                          )}
+                        </div>
+                      );
+                    })}
+                  </div>
                 </div>
               );
             }
@@ -1455,25 +1758,43 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
                 <div key={sec.id}>
                   <SectionHeading title={sec.title || "담당 선생님 일일 코멘트"} right="일일 지도 코멘트" />
                   <div
-                    className="rounded-[12px] border p-4"
-                    style={{
-                      backgroundColor: "#F4F8FF",
-                      borderColor: "#93C5FD",
-                      borderLeftWidth: 3.5,
-                      borderLeftColor: accent,
-                    }}
+                    className="p-4"
+                    style={
+                      isPoster
+                        ? {
+                            ...attachedCardStyle,
+                            backgroundColor: tintBg,
+                          }
+                        : {
+                            borderRadius: cardRadius,
+                            border: `1px solid ${borderColor}`,
+                            backgroundColor: tintBg,
+                            borderLeftWidth: 3.5,
+                            borderLeftColor: accent,
+                          }
+                    }
                   >
-                    <div className="text-[11px] font-extrabold" style={{ color: accent }}>
+                    <div
+                      className="text-[11px] font-extrabold"
+                      style={{ color: isPoster ? "#111111" : accent }}
+                    >
                       {reportDateStr} · 일일 학습 종합 기록
                     </div>
                     <p className="mt-2 text-[11.5px] leading-[1.85] text-[#191F28] whitespace-pre-line">
                       {aiFeedback}
                     </p>
                     {showBlock("progress") && (
-                      <div className="mt-3.5 flex items-center gap-2 border-t border-dashed border-[#BFDBFE] pt-3 text-[11px]">
+                      <div
+                        className="mt-3.5 flex items-center gap-2 border-t border-dashed pt-3 text-[11px]"
+                        style={{ borderColor: isPoster ? borderColor : "#BFDBFE" }}
+                      >
                         <span
-                          className="shrink-0 rounded-md px-2 py-0.5 text-[10px] font-extrabold text-white"
-                          style={{ backgroundColor: accent }}
+                          className="shrink-0 px-2 py-0.5 text-[10px] font-extrabold"
+                          style={{
+                            backgroundColor: isPoster ? badgeBg : accent,
+                            color: isPoster ? badgeFg : "#FFFFFF",
+                            borderRadius: Math.min(6, cardRadius),
+                          }}
                         >
                           다음 수업 과제
                         </span>
@@ -1492,9 +1813,13 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
               return (
                 <div
                   key={sec.id}
-                  className="flex items-center justify-between border-t border-[#E5E8EB] pt-3 text-[10px] text-[#8B95A1]"
+                  className="flex items-center justify-between pt-3 text-[10px]"
+                  style={{
+                    borderTop: `${borderWidth}px solid ${borderColor}`,
+                    color: theme.mutedTextColor || "#8B95A1",
+                  }}
                 >
-                  <strong className="text-[12px]" style={{ color: accent }}>
+                  <strong className="text-[12px]" style={{ color: isPoster ? "#111111" : accent }}>
                     {ctx.academyName}
                   </strong>
                   <span>{branding.footerText}</span>
@@ -1502,7 +1827,15 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
               );
             }
 
-            return null;
+            // Fallback renderer for any custom/unrecognized AI section type so nothing ever blanks out
+            return (
+              <div key={sec.id}>
+                {sec.title && <SectionHeading title={sec.title} right={sec.subtitle} />}
+                <div className="p-4 text-xs leading-relaxed text-[#191F28]" style={attachedCardStyle}>
+                  {interpolate(sec.content || sec.subtitle || "항목 내용을 입력해 주세요.", ctx)}
+                </div>
+              </div>
+            );
           })}
         </div>
       </div>
