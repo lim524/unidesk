@@ -51,6 +51,17 @@ interface UnideskContextValue {
   upsertDailyDirect: (studentId: string, patch: Partial<DailyLearningRecord>) => void;
   addStudentDirect: (student: Omit<StudentRecord, "id">) => void;
   addClassDirect: (name: string, scheduleDays?: number[]) => void;
+  bulkImportRosterDirect: (
+    items: Array<{
+      className: string;
+      name: string;
+      grade: string;
+      schoolName?: string;
+      parentKakaoName?: string;
+      parentPhone?: string;
+      aiMemo?: string;
+    }>
+  ) => { addedClasses: number; addedStudents: number; skippedDuplicates: number };
   saveTemplateDirect: (template: UniversalTemplate) => void;
   updateDocumentDirect: (doc: DocumentInstance) => void;
   addProblemsDirect: (items: Omit<MathProblemItem, "id" | "createdAt">[]) => MathProblemItem[];
@@ -751,6 +762,87 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
     }));
   }, []);
 
+  const bulkImportRosterDirect = useCallback(
+    (
+      items: Array<{
+        className: string;
+        name: string;
+        grade: string;
+        schoolName?: string;
+        parentKakaoName?: string;
+        parentPhone?: string;
+        aiMemo?: string;
+      }>
+    ) => {
+      const current = stateRef.current;
+      const normalizeKey = (s: string) => s.replace(/\s+/g, "").toLowerCase();
+
+      const nextClasses = [...current.classes];
+      const classByKey = new Map(nextClasses.map(c => [normalizeKey(c.name), c]));
+      const existingStudentKeys = new Set(
+        current.students.map(s => `${s.classId}::${normalizeKey(s.name)}`)
+      );
+
+      let addedClasses = 0;
+      let skippedDuplicates = 0;
+      const newStudents: StudentRecord[] = [];
+
+      for (const raw of items) {
+        const cleanName = raw.name.trim();
+        if (!cleanName) continue;
+        const cleanClassName = (raw.className || "").trim() || nextClasses[0]?.name || "신규 반";
+        const classKey = normalizeKey(cleanClassName);
+
+        let cls = classByKey.get(classKey);
+        if (!cls) {
+          cls = {
+            id: `cls-${crypto.randomUUID().slice(0, 8)}`,
+            name: cleanClassName,
+            scheduleDays: [1, 3, 5],
+            notes: "파일 일괄 등록으로 생성됨",
+          };
+          nextClasses.push(cls);
+          classByKey.set(classKey, cls);
+          addedClasses++;
+        }
+
+        const stuKey = `${cls.id}::${normalizeKey(cleanName)}`;
+        if (existingStudentKeys.has(stuKey)) {
+          skippedDuplicates++;
+          continue;
+        }
+        existingStudentKeys.add(stuKey);
+
+        newStudents.push({
+          id: `stu-${crypto.randomUUID().slice(0, 8)}`,
+          classId: cls.id,
+          name: cleanName,
+          grade: (raw.grade || "고1").trim(),
+          schoolName: (raw.schoolName || "").trim(),
+          parentKakaoName: (raw.parentKakaoName || "").trim() || `${cleanName} 어머님`,
+          parentPhone: (raw.parentPhone || "").trim(),
+          tags: [],
+          aiMemo: (raw.aiMemo || "").trim(),
+        });
+      }
+
+      if (addedClasses > 0 || newStudents.length > 0) {
+        setState(prev => ({
+          ...prev,
+          classes: nextClasses,
+          students: [...prev.students, ...newStudents],
+        }));
+      }
+
+      return {
+        addedClasses,
+        addedStudents: newStudents.length,
+        skippedDuplicates,
+      };
+    },
+    []
+  );
+
   const saveTemplateDirect = useCallback((template: UniversalTemplate) => {
     setState(prev => ({
       ...prev,
@@ -884,6 +976,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         upsertDailyDirect,
         addStudentDirect,
         addClassDirect,
+        bulkImportRosterDirect,
         saveTemplateDirect,
         updateDocumentDirect,
         addProblemsDirect,
