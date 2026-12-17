@@ -1,0 +1,417 @@
+export type AttendanceStatus = "" | "출석" | "지각" | "결석" | "조퇴";
+export type HomeworkStatus = "" | "O" | "△" | "X";
+
+export interface AcademyClass {
+  id: string;
+  name: string;
+  scheduleDays: number[]; // 1=월 .. 7=일
+  notes: string;
+  defaultTemplateId?: string;
+}
+
+export interface StudentRecord {
+  id: string;
+  classId: string;
+  name: string;
+  grade: string;
+  schoolName: string;
+  parentKakaoName: string;
+  parentPhone: string;
+  tags: string[];
+  aiMemo: string;
+}
+
+export interface ExamScore {
+  id: string;
+  name: string;
+  score: number;
+  maxScore: number;
+  scope?: string;
+}
+
+export interface DailyLearningRecord {
+  id: string;
+  studentId: string;
+  date: string; // YYYY-MM-DD
+  attendance: AttendanceStatus;
+  homework: HomeworkStatus;
+  totalWrong: number;
+  correctedCount: number;
+  wrongCompleted: boolean;
+  wrongUnits: string[];
+  exams: ExamScore[];
+  bookTitle: string;
+  progressScope: string;
+  nextHomework: string;
+  completedPage: number;
+  totalPages: number;
+  memo: string;
+}
+
+// ---------- Universal Template Engine (Reports, Exam Analysis, Notices, Greetings) ----------
+
+export type TemplateCategory =
+  | "student_report"
+  | "exam_analysis"
+  | "notice_poster"
+  | "seasonal_greeting"
+  | "exam_cover"
+  | "other";
+
+export type TemplateRenderMode = "blocks" | "layers";
+export type TemplateFormat = "mobile_card" | "square_card" | "a4_portrait" | "a4_landscape";
+
+export interface CustomFieldSpec {
+  key: string;
+  label: string;
+  type: "text" | "textarea" | "number" | "rating5" | "select" | "tags" | "boolean" | "date";
+  options?: string[];
+  placeholder?: string;
+  required?: boolean;
+  defaultValue?: string | number | boolean | string[];
+  aiAutoFillHint?: string;
+}
+
+export type BlockType =
+  | "hero_header"
+  | "kpi_strip"
+  | "competency_radar"
+  | "data_chart"
+  | "score_chart"
+  | "progress_tracker"
+  | "wrong_clinic"
+  | "exam_dna"
+  | "custom_kv_grid"
+  | "feedback_box"
+  | "footer_notice";
+
+export type ChartDataSource =
+  | "exams"
+  | "attendance"
+  | "homework"
+  | "wrong_rate"
+  | "progress";
+
+export interface DataQuerySpec {
+  source: ChartDataSource;
+  limit: number; // e.g., 5 -> 최근 5개
+  filterKeyword?: string;
+}
+
+export interface ChartConfigSpec {
+  chartType: "line" | "bar" | "area";
+  showAverageLine?: boolean;
+  showValueLabels?: boolean;
+  unitSuffix?: string;
+}
+
+export interface TemplateSection {
+  id: string;
+  type: BlockType;
+  title: string;
+  colSpan: 4 | 6 | 8 | 12;
+  visible: boolean;
+  customFieldKeys?: string[];
+  dataQuery?: DataQuerySpec;
+  chartConfig?: ChartConfigSpec;
+  style?: {
+    variant?: "card" | "flat" | "tinted" | "outlined";
+    accentColor?: string;
+    backgroundColor?: string;
+  };
+}
+
+export interface FreeformLayer {
+  id: string;
+  kind: "text" | "badge" | "box" | "logo" | "divider" | "stat_chip";
+  xPct: number;
+  yPct: number;
+  wPct: number;
+  hPct?: number;
+  content: string;
+  align?: "left" | "center" | "right";
+  style?: {
+    fontSize?: number;
+    fontWeight?: number;
+    fontFamily?: string;
+    color?: string;
+    backgroundColor?: string;
+    borderColor?: string;
+    borderRadius?: number;
+    padding?: string;
+    letterSpacing?: string;
+    lineHeight?: number;
+  };
+}
+
+export interface UniversalTemplateDSL {
+  schemaVersion: 2;
+  category: TemplateCategory;
+  renderMode: TemplateRenderMode;
+  format: TemplateFormat;
+  canvas: {
+    widthPx: number;
+    minHeightPx: number;
+    paddingPx: number;
+    sectionGapPx: number;
+    backgroundColor: string;
+    backgroundGradient?: string;
+    backgroundAssetUrl?: string;
+    overlayTint?: string;
+  };
+  theme: {
+    fontFamily: string;
+    displayFontFamily?: string;
+    primaryColor: string;
+    secondaryColor: string;
+    accentColor: string;
+    textColor: string;
+    mutedTextColor: string;
+    surfaceColor: string;
+    cardBorderColor: string;
+    radiusPx: number;
+  };
+  branding: {
+    academyName: string;
+    badgeText: string;
+    titleTemplate: string;
+    subtitleTemplate?: string;
+    footerText?: string;
+    headerBannerUrl?: string;
+  };
+  customFields: CustomFieldSpec[];
+  sections?: TemplateSection[];
+  layers?: FreeformLayer[];
+}
+
+export interface UniversalTemplate {
+  id: string;
+  name: string;
+  description: string;
+  category: TemplateCategory;
+  sourceReferenceUrl?: string;
+  dsl: UniversalTemplateDSL;
+  selfCritiqueNote?: string;
+  updatedAt: string;
+}
+
+export interface DocumentInstance {
+  id: string;
+  templateId: string;
+  studentId?: string;
+  title: string;
+  dateRangeLabel: string;
+  customValues: Record<string, string | number | boolean | string[]>;
+  aiFeedback: string;
+  status: "draft" | "ready" | "queued" | "sent";
+  updatedAt: string;
+}
+
+// ---------- AI Problem & Twin Exam Studio ----------
+
+export interface MathProblemItem {
+  id: string;
+  title: string;
+  grade: 1 | 2 | 3;
+  subject: string;
+  unit: string;
+  difficulty: "하" | "중" | "상" | "킬러";
+  points: string;
+  sourceKind: "twin" | "modified" | "original" | "ocr" | "clinic";
+  sourceLabel: string;
+  question: string;
+  boxContent: string;
+  choices: string[];
+  answer: string;
+  solution: string;
+  figureSvg?: string;
+  figureImageUrl?: string;
+  verificationStatus: "pending" | "verified" | "warning" | "manual_checked";
+  verificationNote?: string;
+  createdAt: string;
+}
+
+export interface ExamPaperStyle {
+  title: string;
+  subtitle: string;
+  headerLeft: string;
+  headerRight: string;
+  footerText: string;
+  columns: 1 | 2;
+  headerStyle: "suneung" | "modern" | "clinic" | "minimal";
+  accentColor: string;
+  showAnswers: boolean;
+  showSolutions: boolean;
+  showSourceBadge: boolean;
+  solutionSpacePx: number;
+}
+
+// ---------- Kakao Auto-Send Queue ----------
+
+export interface KakaoJob {
+  id: string;
+  batchId: string;
+  studentId?: string;
+  studentName: string;
+  recipientName: string;
+  documentId?: string;
+  templateName: string;
+  messageText: string;
+  attachmentPreviewUrl?: string;
+  status: "draft" | "approved" | "sending" | "sent" | "failed" | "canceled";
+  scheduledAt?: string;
+  sentAt?: string;
+  errorMessage?: string;
+  createdAt: string;
+}
+
+// ---------- AI Copilot, Tool Calls & Permission / Undo System ----------
+
+export type PermissionTier = 1 | 2 | 3;
+
+export type AiActionPayload =
+  | { type: "add_class"; name: string; scheduleDays?: number[] }
+  | { type: "delete_class"; classId?: string; name: string }
+  | {
+      type: "add_student";
+      className: string;
+      name: string;
+      grade: string;
+      schoolName?: string;
+      parentKakaoName?: string;
+    }
+  | {
+      type: "update_student";
+      targetName: string;
+      newName?: string;
+      newGrade?: string;
+      parentKakaoName?: string;
+      aiMemo?: string;
+    }
+  | { type: "delete_student"; name: string }
+  | {
+      type: "upsert_daily";
+      date?: string;
+      className?: string;
+      studentName: string; // or "전체"
+      attendance?: AttendanceStatus;
+      homework?: HomeworkStatus;
+      totalWrong?: number;
+      correctedCount?: number;
+      wrongCompleted?: boolean;
+      wrongUnits?: string[];
+      examName?: string;
+      examScore?: number;
+      examMaxScore?: number;
+      bookTitle?: string;
+      progressScope?: string;
+      nextHomework?: string;
+      completedPage?: number;
+      memo?: string;
+    }
+  | {
+      type: "patch_template_dsl";
+      templateId?: string;
+      patch: {
+        name?: string;
+        badgeText?: string;
+        titleTemplate?: string;
+        subtitleTemplate?: string;
+        footerText?: string;
+        primaryColor?: string;
+        accentColor?: string;
+        backgroundColor?: string;
+        backgroundGradient?: string;
+        toggleSectionId?: string;
+        removeSectionId?: string;
+        upsertSection?: TemplateSection;
+        insertPosition?: "top" | "bottom";
+        moveSection?: { sectionId: string; direction: "up" | "down" };
+        updateLayer?: { layerId: string; content?: string; color?: string; fontSize?: number };
+        addCustomField?: CustomFieldSpec;
+      };
+    }
+  | {
+      type: "create_template";
+      template: UniversalTemplate;
+    }
+  | {
+      type: "update_document_fields";
+      studentName?: string;
+      customValues?: Record<string, string | number | boolean | string[]>;
+      aiFeedback?: string;
+    }
+  | {
+      type: "generate_problems";
+      problems: Omit<MathProblemItem, "id" | "createdAt">[];
+    }
+  | {
+      type: "edit_problem";
+      problemIndex?: number;
+      problemId?: string;
+      patch: Partial<Pick<MathProblemItem, "title" | "question" | "boxContent" | "choices" | "answer" | "solution" | "difficulty" | "figureSvg">>;
+    }
+  | {
+      type: "patch_exam_style";
+      style: Partial<ExamPaperStyle>;
+    }
+  | {
+      type: "prepare_kakao_batch";
+      targetClassName?: string;
+      targetStudentNames?: string[];
+      templateId?: string;
+      messageTemplate: string;
+    }
+  | {
+      type: "request_kakao_dispatch";
+      jobIds?: string[];
+    };
+
+export interface AiActionLogEntry {
+  id: string;
+  toolName: string;
+  tier: PermissionTier;
+  status: "pending_approval" | "applied" | "reverted" | "rejected";
+  summary: string;
+  action: AiActionPayload;
+  createdAt: string;
+}
+
+export interface CopilotMessage {
+  id: string;
+  role: "user" | "assistant";
+  content: string;
+  modelUsed?: string;
+  attachments?: Array<{ name: string; mimeType: string }>;
+  actionLogs?: AiActionLogEntry[];
+  createdAt: string;
+}
+
+export interface AcademySettings {
+  academyName: string;
+  directorName: string;
+  contactPhone: string;
+  aiPersonaPrompt: string;
+  autonomyMode: "conservative" | "standard" | "autonomous";
+  reasoningModel: string;
+  fastModel: string;
+  visualModel: string;
+  kakaoBridgeMode: "queue_pull" | "local_push";
+  kakaoBridgeConnected: boolean;
+  kakaoDeviceToken: string;
+  aiPointsBalance: number;
+}
+
+export interface UnideskState {
+  classes: AcademyClass[];
+  students: StudentRecord[];
+  dailyRecords: DailyLearningRecord[];
+  templates: UniversalTemplate[];
+  documents: DocumentInstance[];
+  problems: MathProblemItem[];
+  examPaperStyle: ExamPaperStyle;
+  kakaoJobs: KakaoJob[];
+  actionLogs: AiActionLogEntry[];
+  copilotMessages: CopilotMessage[];
+  settings: AcademySettings;
+}

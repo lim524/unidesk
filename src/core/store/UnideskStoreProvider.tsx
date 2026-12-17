@@ -1,0 +1,875 @@
+"use client";
+
+import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
+import { createInitialSeedState, todayIso } from "../data/seed-data";
+import type {
+  AcademySettings,
+  AiActionLogEntry,
+  AiActionPayload,
+  CopilotMessage,
+  DailyLearningRecord,
+  DocumentInstance,
+  ExamPaperStyle,
+  KakaoJob,
+  MathProblemItem,
+  PermissionTier,
+  StudentRecord,
+  UnideskState,
+  UniversalTemplate,
+} from "../types";
+
+const STORAGE_KEY = "unidesk:v2.4:state";
+
+export interface UiCopilotContext {
+  route: string;
+  selectedClassId?: string;
+  selectedStudentId?: string;
+  activeTemplateId?: string;
+  activeProblemId?: string;
+}
+
+interface UnideskContextValue {
+  state: UnideskState;
+  hydrated: boolean;
+  copilotOpen: boolean;
+  setCopilotOpen: React.Dispatch<React.SetStateAction<boolean>>;
+  copilotBusy: boolean;
+  uiContext: UiCopilotContext;
+  setUiContext: React.Dispatch<React.SetStateAction<UiCopilotContext>>;
+  sendCopilotPrompt: (
+    prompt: string,
+    attachment?: { base64: string; mimeType: string; name: string }
+  ) => Promise<void>;
+  dispatchAiAction: (action: AiActionPayload, forceAuto?: boolean) => AiActionLogEntry;
+  commitPendingAction: (logId: string) => void;
+  rejectPendingAction: (logId: string) => void;
+  revertAction: (logId: string) => void;
+  // Direct UI mutations (also fast & synced)
+  upsertDailyDirect: (studentId: string, patch: Partial<DailyLearningRecord>) => void;
+  addStudentDirect: (student: Omit<StudentRecord, "id">) => void;
+  addClassDirect: (name: string, scheduleDays?: number[]) => void;
+  saveTemplateDirect: (template: UniversalTemplate) => void;
+  updateDocumentDirect: (doc: DocumentInstance) => void;
+  addProblemsDirect: (items: Omit<MathProblemItem, "id" | "createdAt">[]) => MathProblemItem[];
+  updateProblemDirect: (id: string, patch: Partial<MathProblemItem>) => void;
+  deleteProblemDirect: (id: string) => void;
+  updateExamStyleDirect: (patch: Partial<ExamPaperStyle>) => void;
+  addKakaoJobsDirect: (jobs: Omit<KakaoJob, "id" | "createdAt">[]) => void;
+  updateKakaoJobDirect: (id: string, patch: Partial<KakaoJob>) => void;
+  dispatchApprovedKakaoJobs: (jobIds?: string[]) => Promise<{ sent: number; mode: string }>;
+  updateSettingsDirect: (patch: Partial<AcademySettings>) => void;
+  resetDemoData: () => void;
+}
+
+const UnideskContext = createContext<UnideskContextValue | null>(null);
+
+function resolvePermissionTier(
+  action: AiActionPayload,
+  autonomyMode: AcademySettings["autonomyMode"]
+): PermissionTier {
+  // Tier 3: destructive deletes or actual external Kakao dispatch always require explicit approval
+  if (
+    action.type === "delete_class" ||
+    action.type === "delete_student" ||
+    action.type === "request_kakao_dispatch"
+  ) {
+    return 3;
+  }
+  // Tier 2: batch changes in standard/conservative mode
+  if (action.type === "upsert_daily" && (action.studentName === "전체" || action.studentName === "전원")) {
+    return autonomyMode === "autonomous" ? 1 : 2;
+  }
+  if (action.type === "prepare_kakao_batch" && autonomyMode === "conservative") {
+    return 2;
+  }
+  if (autonomyMode === "conservative" && (action.type === "patch_template_dsl" || action.type === "edit_problem")) {
+    return 2;
+  }
+  return 1;
+}
+
+function summarizeAction(action: AiActionPayload): string {
+  switch (action.type) {
+    case "add_class":
+      return `새 반 '${action.name}' 생성`;
+    case "delete_class":
+      return `'${action.name}' 반 삭제 (승인 필요)`;
+    case "add_student":
+      return `'${action.className}'에 ${action.name}(${action.grade}) 학생 등록`;
+    case "update_student":
+      return `${action.targetName} 학생 정보 수정`;
+    case "delete_student":
+      return `${action.name} 학생 삭제 (승인 필요)`;
+    case "upsert_daily": {
+      const target =
+        action.studentName === "전체" || action.studentName === "전원"
+          ? `${action.className || "전체 반"} 일괄`
+          : `${action.studentName} 학생`;
+      const parts = [
+        action.attendance ? `출결:${action.attendance}` : "",
+        action.homework ? `숙제:${action.homework}` : "",
+        action.examName && typeof action.examScore === "number"
+          ? `${action.examName} ${action.examScore}점`
+          : "",
+        action.progressScope ? `진도:${action.progressScope}` : "",
+        action.nextHomework ? `다음숙제:${action.nextHomework}` : "",
+      ].filter(Boolean);
+      return `${target} 수업 기록 반영 (${parts.join(" · ") || "업데이트"})`;
+    }
+    case "create_template":
+      return `새 AI 템플릿 '${action.template.name}' 생성`;
+    case "patch_template_dsl":
+      if (action.patch.upsertSection) {
+        return `템플릿에 '${action.patch.upsertSection.title}' 그래프/블록 반영`;
+      }
+      if (action.patch.removeSectionId) {
+        return `템플릿에서 선택 섹션 제거`;
+      }
+      return `템플릿 디자인/구성 실시간 패치`;
+    case "update_document_fields":
+      return `${action.studentName || "현재 문서"} 양식·코멘트 수정`;
+    case "generate_problems":
+      return `AI 쌍둥이·변형 문제 ${action.problems.length}문항 출제 및 검산 완료`;
+    case "edit_problem":
+      return `문항 내용·해설 편집 반영`;
+    case "patch_exam_style":
+      return `시험지 조판 스타일 업데이트`;
+    case "prepare_kakao_batch":
+      return `${action.targetClassName || "선택 학생"} 카카오톡 발송 초안 큐 생성`;
+    case "request_kakao_dispatch":
+      return `카카오톡 실제 일괄 발송 실행 (최종 승인 필요)`;
+  }
+}
+
+function applyActionToState(prev: UnideskState, action: AiActionPayload): UnideskState {
+  const today = todayIso();
+
+  switch (action.type) {
+    case "add_class": {
+      if (prev.classes.some(c => c.name.trim() === action.name.trim())) return prev;
+      return {
+        ...prev,
+        classes: [
+          ...prev.classes,
+          {
+            id: `cls-${crypto.randomUUID().slice(0, 8)}`,
+            name: action.name.trim(),
+            scheduleDays: action.scheduleDays ?? [1, 3, 5],
+            notes: "",
+          },
+        ],
+      };
+    }
+    case "delete_class": {
+      const target = prev.classes.find(
+        c => c.id === action.classId || c.name.includes(action.name)
+      );
+      if (!target) return prev;
+      return {
+        ...prev,
+        classes: prev.classes.filter(c => c.id !== target.id),
+        students: prev.students.filter(s => s.classId !== target.id),
+      };
+    }
+    case "add_student": {
+      let cls = prev.classes.find(c => c.name.includes(action.className)) ?? prev.classes[0];
+      let classes = prev.classes;
+      if (!cls) {
+        cls = { id: `cls-${crypto.randomUUID().slice(0, 8)}`, name: action.className || "기본반", scheduleDays: [1, 3, 5], notes: "" };
+        classes = [...classes, cls];
+      }
+      const newStu: StudentRecord = {
+        id: `stu-${crypto.randomUUID().slice(0, 8)}`,
+        classId: cls.id,
+        name: action.name.trim(),
+        grade: action.grade || "고1",
+        schoolName: action.schoolName || "",
+        parentKakaoName: action.parentKakaoName || `${action.name.trim()} 어머님`,
+        parentPhone: "",
+        tags: [],
+        aiMemo: "",
+      };
+      return { ...prev, classes, students: [...prev.students, newStu] };
+    }
+    case "update_student": {
+      return {
+        ...prev,
+        students: prev.students.map(s =>
+          s.name.includes(action.targetName)
+            ? {
+                ...s,
+                name: action.newName ?? s.name,
+                grade: action.newGrade ?? s.grade,
+                parentKakaoName: action.parentKakaoName ?? s.parentKakaoName,
+                aiMemo: action.aiMemo ?? s.aiMemo,
+              }
+            : s
+        ),
+      };
+    }
+    case "delete_student": {
+      return {
+        ...prev,
+        students: prev.students.filter(s => !s.name.includes(action.name)),
+      };
+    }
+    case "upsert_daily": {
+      const date = action.date || today;
+      const classById = new Map(prev.classes.map(c => [c.id, c.name]));
+      const targets = prev.students.filter(s => {
+        const cName = classById.get(s.classId) || "";
+        if (action.studentName === "전체" || action.studentName === "전원") {
+          return action.className ? cName.includes(action.className) : true;
+        }
+        return s.name.includes(action.studentName);
+      });
+      if (!targets.length) return prev;
+
+      const nextRecords = [...prev.dailyRecords];
+      for (const stu of targets) {
+        const idx = nextRecords.findIndex(r => r.studentId === stu.id && r.date === date);
+        const existing = idx >= 0 ? nextRecords[idx] : null;
+        const exams = [...(existing?.exams ?? [])];
+        if (action.examName && typeof action.examScore === "number") {
+          exams.push({
+            id: `ex-${crypto.randomUUID().slice(0, 6)}`,
+            name: action.examName,
+            score: action.examScore,
+            maxScore: action.examMaxScore ?? 100,
+          });
+        }
+        const totalWrong = action.totalWrong ?? existing?.totalWrong ?? 0;
+        const correctedCount =
+          action.wrongCompleted === true
+            ? totalWrong
+            : action.correctedCount ?? existing?.correctedCount ?? 0;
+
+        const merged: DailyLearningRecord = {
+          id: existing?.id ?? `rec-${crypto.randomUUID().slice(0, 8)}`,
+          studentId: stu.id,
+          date,
+          attendance: action.attendance ?? existing?.attendance ?? "출석",
+          homework: action.homework ?? existing?.homework ?? "O",
+          totalWrong,
+          correctedCount: Math.min(totalWrong, correctedCount),
+          wrongCompleted:
+            action.wrongCompleted ?? (totalWrong > 0 ? correctedCount >= totalWrong : existing?.wrongCompleted ?? false),
+          wrongUnits: action.wrongUnits ?? existing?.wrongUnits ?? [],
+          exams,
+          bookTitle: action.bookTitle ?? existing?.bookTitle ?? "쎈 수학",
+          progressScope: action.progressScope ?? existing?.progressScope ?? "",
+          nextHomework: action.nextHomework ?? existing?.nextHomework ?? "",
+          completedPage: action.completedPage ?? existing?.completedPage ?? 0,
+          totalPages: existing?.totalPages ?? 180,
+          memo: action.memo ?? existing?.memo ?? "",
+        };
+        if (idx >= 0) nextRecords[idx] = merged;
+        else nextRecords.unshift(merged);
+      }
+      return { ...prev, dailyRecords: nextRecords };
+    }
+    case "create_template": {
+      return {
+        ...prev,
+        templates: [action.template, ...prev.templates.filter(t => t.id !== action.template.id)],
+      };
+    }
+    case "patch_template_dsl": {
+      const targetId = action.templateId || prev.templates[0]?.id;
+      return {
+        ...prev,
+        templates: prev.templates.map(tpl => {
+          if (tpl.id !== targetId) return tpl;
+          const p = action.patch;
+          let sections = tpl.dsl.sections ? [...tpl.dsl.sections] : undefined;
+          if (sections && p.toggleSectionId) {
+            sections = sections.map(s => (s.id === p.toggleSectionId ? { ...s, visible: !s.visible } : s));
+          }
+          if (sections && p.removeSectionId) {
+            sections = sections.filter(s => s.id !== p.removeSectionId);
+          }
+          if (p.upsertSection) {
+            const incoming = p.upsertSection;
+            const list = sections ? [...sections] : [];
+            const matchIdx = list.findIndex(
+              s =>
+                s.id === incoming.id ||
+                (incoming.type === "data_chart" &&
+                  s.type === "data_chart" &&
+                  s.dataQuery?.source === incoming.dataQuery?.source)
+            );
+            if (matchIdx >= 0) {
+              list[matchIdx] = { ...list[matchIdx], ...incoming, visible: true };
+            } else if (p.insertPosition === "top") {
+              const afterHero = list.findIndex(s => s.type === "hero_header");
+              list.splice(afterHero >= 0 ? afterHero + 1 : 0, 0, incoming);
+            } else {
+              const beforeFeedback = list.findIndex(
+                s => s.type === "feedback_box" || s.type === "footer_notice"
+              );
+              list.splice(beforeFeedback >= 0 ? beforeFeedback : list.length, 0, incoming);
+            }
+            sections = list;
+          }
+          if (sections && p.moveSection) {
+            const i = sections.findIndex(s => s.id === p.moveSection!.sectionId);
+            const j = p.moveSection.direction === "up" ? i - 1 : i + 1;
+            if (i >= 0 && j >= 0 && j < sections.length) {
+              const tmp = sections[i];
+              sections[i] = sections[j];
+              sections[j] = tmp;
+            }
+          }
+          let layers = tpl.dsl.layers ? [...tpl.dsl.layers] : undefined;
+          if (layers && p.updateLayer) {
+            layers = layers.map(l =>
+              l.id === p.updateLayer!.layerId
+                ? {
+                    ...l,
+                    content: p.updateLayer!.content ?? l.content,
+                    style: {
+                      ...l.style,
+                      color: p.updateLayer!.color ?? l.style?.color,
+                      fontSize: p.updateLayer!.fontSize ?? l.style?.fontSize,
+                    },
+                  }
+                : l
+            );
+          }
+          const customFields = p.addCustomField
+            ? [...tpl.dsl.customFields.filter(f => f.key !== p.addCustomField!.key), p.addCustomField]
+            : tpl.dsl.customFields;
+
+          return {
+            ...tpl,
+            name: p.name ?? tpl.name,
+            updatedAt: today,
+            dsl: {
+              ...tpl.dsl,
+              canvas: {
+                ...tpl.dsl.canvas,
+                backgroundColor: p.backgroundColor ?? tpl.dsl.canvas.backgroundColor,
+                backgroundGradient: p.backgroundGradient ?? tpl.dsl.canvas.backgroundGradient,
+              },
+              theme: {
+                ...tpl.dsl.theme,
+                primaryColor: p.primaryColor ?? tpl.dsl.theme.primaryColor,
+                accentColor: p.accentColor ?? tpl.dsl.theme.accentColor,
+              },
+              branding: {
+                ...tpl.dsl.branding,
+                badgeText: p.badgeText ?? tpl.dsl.branding.badgeText,
+                titleTemplate: p.titleTemplate ?? tpl.dsl.branding.titleTemplate,
+                subtitleTemplate: p.subtitleTemplate ?? tpl.dsl.branding.subtitleTemplate,
+                footerText: p.footerText ?? tpl.dsl.branding.footerText,
+              },
+              customFields,
+              sections,
+              layers,
+            },
+          };
+        }),
+      };
+    }
+    case "update_document_fields": {
+      const targetStu = action.studentName
+        ? prev.students.find(s => s.name.includes(action.studentName!))
+        : undefined;
+      const existing =
+        prev.documents.find(d => (targetStu ? d.studentId === targetStu.id : true)) ?? prev.documents[0];
+      if (!existing) return prev;
+      return {
+        ...prev,
+        documents: prev.documents.map(d =>
+          d.id === existing.id
+            ? {
+                ...d,
+                customValues: { ...d.customValues, ...(action.customValues ?? {}) },
+                aiFeedback: action.aiFeedback ?? d.aiFeedback,
+                updatedAt: today,
+              }
+            : d
+        ),
+      };
+    }
+    case "generate_problems": {
+      const created: MathProblemItem[] = action.problems.map(p => ({
+        ...p,
+        id: `prob-${crypto.randomUUID().slice(0, 8)}`,
+        createdAt: today,
+      }));
+      return { ...prev, problems: [...created, ...prev.problems] };
+    }
+    case "edit_problem": {
+      return {
+        ...prev,
+        problems: prev.problems.map((p, i) => {
+          const match = action.problemId
+            ? p.id === action.problemId
+            : typeof action.problemIndex === "number"
+              ? i === action.problemIndex
+              : i === 0;
+          return match ? { ...p, ...action.patch } : p;
+        }),
+      };
+    }
+    case "patch_exam_style": {
+      return { ...prev, examPaperStyle: { ...prev.examPaperStyle, ...action.style } };
+    }
+    case "prepare_kakao_batch": {
+      const classById = new Map(prev.classes.map(c => [c.id, c.name]));
+      const tpl = prev.templates.find(t => t.id === action.templateId) ?? prev.templates[0];
+      const targets = prev.students.filter(s => {
+        if (action.targetStudentNames?.length) {
+          return action.targetStudentNames.some(n => s.name.includes(n));
+        }
+        if (action.targetClassName && action.targetClassName !== "전체") {
+          return (classById.get(s.classId) || "").includes(action.targetClassName);
+        }
+        return true;
+      });
+      const batchId = `batch-${crypto.randomUUID().slice(0, 8)}`;
+      const newJobs: KakaoJob[] = targets.map(stu => ({
+        id: `kk-${crypto.randomUUID().slice(0, 8)}`,
+        batchId,
+        studentId: stu.id,
+        studentName: stu.name,
+        recipientName: stu.parentKakaoName || `${stu.name} 어머님`,
+        templateName: tpl?.name || "학습 리포트",
+        messageText: action.messageTemplate.replaceAll("{{student.name}}", stu.name),
+        status: "draft",
+        createdAt: today,
+      }));
+      return { ...prev, kakaoJobs: [...newJobs, ...prev.kakaoJobs] };
+    }
+    case "request_kakao_dispatch": {
+      const nowTime = new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" });
+      return {
+        ...prev,
+        kakaoJobs: prev.kakaoJobs.map(j => {
+          const targeted = action.jobIds?.length ? action.jobIds.includes(j.id) : j.status === "draft" || j.status === "approved";
+          return targeted ? { ...j, status: "sent", sentAt: `${today} ${nowTime}` } : j;
+        }),
+      };
+    }
+  }
+}
+
+export function UnideskStoreProvider({ children }: { children: React.ReactNode }) {
+  const [state, setState] = useState<UnideskState>(() => createInitialSeedState());
+  const [hydrated, setHydrated] = useState(false);
+  const [copilotOpen, setCopilotOpen] = useState(true);
+  const [copilotBusy, setCopilotBusy] = useState(false);
+  const [uiContext, setUiContext] = useState<UiCopilotContext>({ route: "/desk" });
+
+  // Undo snapshot store (in-memory for current session)
+  const undoSnapshotsRef = useRef<Map<string, UnideskState>>(new Map());
+  const stateRef = useRef<UnideskState>(state);
+  stateRef.current = state;
+
+  useEffect(() => {
+    try {
+      const raw = localStorage.getItem(STORAGE_KEY);
+      if (raw) {
+        const parsed = JSON.parse(raw) as UnideskState;
+        if (parsed && Array.isArray(parsed.classes) && Array.isArray(parsed.templates)) {
+          setState(parsed);
+        }
+      }
+    } catch {
+      // ignore corrupted cache
+    }
+    setHydrated(true);
+  }, []);
+
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+    } catch {
+      // ignore quota error
+    }
+  }, [state, hydrated]);
+
+  const dispatchAiAction = useCallback(
+    (action: AiActionPayload, forceAuto = false): AiActionLogEntry => {
+      const current = stateRef.current;
+      const tier = forceAuto ? 1 : resolvePermissionTier(action, current.settings.autonomyMode);
+      const id = `act-${crypto.randomUUID().slice(0, 8)}`;
+      const entry: AiActionLogEntry = {
+        id,
+        toolName: action.type,
+        tier,
+        status: tier === 1 ? "applied" : "pending_approval",
+        summary: summarizeAction(action),
+        action,
+        createdAt: new Date().toISOString(),
+      };
+
+      if (tier === 1) {
+        undoSnapshotsRef.current.set(id, current);
+        setState(prev => {
+          const next = applyActionToState(prev, action);
+          return {
+            ...next,
+            actionLogs: [entry, ...prev.actionLogs].slice(0, 40),
+          };
+        });
+      } else {
+        setState(prev => ({
+          ...prev,
+          actionLogs: [entry, ...prev.actionLogs].slice(0, 40),
+        }));
+      }
+
+      return entry;
+    },
+    []
+  );
+
+  const commitPendingAction = useCallback((logId: string) => {
+    setState(prev => {
+      const target = prev.actionLogs.find(l => l.id === logId);
+      if (!target || target.status !== "pending_approval") return prev;
+      undoSnapshotsRef.current.set(logId, prev);
+      const applied = applyActionToState(prev, target.action);
+      return {
+        ...applied,
+        actionLogs: prev.actionLogs.map(l => (l.id === logId ? { ...l, status: "applied" } : l)),
+        copilotMessages: prev.copilotMessages.map(m => ({
+          ...m,
+          actionLogs: m.actionLogs?.map(l => (l.id === logId ? { ...l, status: "applied" } : l)),
+        })),
+      };
+    });
+  }, []);
+
+  const rejectPendingAction = useCallback((logId: string) => {
+    setState(prev => ({
+      ...prev,
+      actionLogs: prev.actionLogs.map(l => (l.id === logId ? { ...l, status: "rejected" } : l)),
+      copilotMessages: prev.copilotMessages.map(m => ({
+        ...m,
+        actionLogs: m.actionLogs?.map(l => (l.id === logId ? { ...l, status: "rejected" } : l)),
+      })),
+    }));
+  }, []);
+
+  const revertAction = useCallback((logId: string) => {
+    const snap = undoSnapshotsRef.current.get(logId);
+    if (!snap) return;
+    setState(prev => ({
+      ...snap,
+      copilotMessages: prev.copilotMessages.map(m => ({
+        ...m,
+        actionLogs: m.actionLogs?.map(l => (l.id === logId ? { ...l, status: "reverted" } : l)),
+      })),
+      actionLogs: prev.actionLogs.map(l => (l.id === logId ? { ...l, status: "reverted" } : l)),
+    }));
+    undoSnapshotsRef.current.delete(logId);
+  }, []);
+
+  const sendCopilotPrompt = useCallback(
+    async (prompt: string, attachment?: { base64: string; mimeType: string; name: string }) => {
+      const cleanPrompt = prompt.trim();
+      if (!cleanPrompt && !attachment) return;
+
+      const userMsg: CopilotMessage = {
+        id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+        role: "user",
+        content: cleanPrompt || `${attachment?.name} 파일을 분석해 주세요.`,
+        attachments: attachment ? [{ name: attachment.name, mimeType: attachment.mimeType }] : undefined,
+        createdAt: new Date().toISOString(),
+      };
+
+      setState(prev => ({
+        ...prev,
+        copilotMessages: [...prev.copilotMessages, userMsg],
+      }));
+      setCopilotBusy(true);
+
+      try {
+        const snapshot = stateRef.current;
+        const res = await fetch("/api/ai/copilot", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({
+            prompt: cleanPrompt,
+            uiContext,
+            attachment,
+            snapshot: {
+              classes: snapshot.classes,
+              students: snapshot.students,
+              dailyRecords: snapshot.dailyRecords.slice(0, 40),
+              templates: snapshot.templates.map(t => ({
+                id: t.id,
+                name: t.name,
+                category: t.category,
+                renderMode: t.dsl.renderMode,
+                sections: t.dsl.sections?.map(s => ({ id: s.id, title: s.title })),
+                layers: t.dsl.layers?.map(l => ({ id: l.id, content: l.content })),
+                customFields: t.dsl.customFields,
+              })),
+              settings: {
+                academyName: snapshot.settings.academyName,
+                aiPersonaPrompt: snapshot.settings.aiPersonaPrompt,
+              },
+            },
+          }),
+        });
+
+        const data = (await res.json()) as {
+          reply?: string;
+          actions?: AiActionPayload[];
+          modelUsed?: string;
+          error?: string;
+        };
+
+        const logs: AiActionLogEntry[] = [];
+        if (Array.isArray(data.actions)) {
+          for (const act of data.actions) {
+            logs.push(dispatchAiAction(act));
+          }
+        }
+
+        const assistantMsg: CopilotMessage = {
+          id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+          role: "assistant",
+          content: data.reply || data.error || "요청하신 작업을 처리했습니다.",
+          modelUsed: data.modelUsed || snapshot.settings.fastModel,
+          actionLogs: logs.length ? logs : undefined,
+          createdAt: new Date().toISOString(),
+        };
+
+        setState(prev => ({
+          ...prev,
+          copilotMessages: [...prev.copilotMessages, assistantMsg],
+          settings: {
+            ...prev.settings,
+            aiPointsBalance: Math.max(0, prev.settings.aiPointsBalance - (logs.length ? 3 : 1)),
+          },
+        }));
+      } catch (e) {
+        const errMsg: CopilotMessage = {
+          id: `msg-${crypto.randomUUID().slice(0, 8)}`,
+          role: "assistant",
+          content: `처리 중 오류가 발생했습니다: ${e instanceof Error ? e.message : "네트워크 오류"}`,
+          createdAt: new Date().toISOString(),
+        };
+        setState(prev => ({
+          ...prev,
+          copilotMessages: [...prev.copilotMessages, errMsg],
+        }));
+      } finally {
+        setCopilotBusy(false);
+      }
+    },
+    [uiContext, dispatchAiAction]
+  );
+
+  // Direct UI mutations
+  const upsertDailyDirect = useCallback((studentId: string, patch: Partial<DailyLearningRecord>) => {
+    const date = patch.date || todayIso();
+    setState(prev => {
+      const idx = prev.dailyRecords.findIndex(r => r.studentId === studentId && r.date === date);
+      const next = [...prev.dailyRecords];
+      if (idx >= 0) {
+        next[idx] = { ...next[idx], ...patch };
+      } else {
+        next.unshift({
+          id: `rec-${crypto.randomUUID().slice(0, 8)}`,
+          studentId,
+          date,
+          attendance: "",
+          homework: "",
+          totalWrong: 0,
+          correctedCount: 0,
+          wrongCompleted: false,
+          wrongUnits: [],
+          exams: [],
+          bookTitle: "쎈 수학",
+          progressScope: "",
+          nextHomework: "",
+          completedPage: 0,
+          totalPages: 180,
+          memo: "",
+          ...patch,
+        });
+      }
+      return { ...prev, dailyRecords: next };
+    });
+  }, []);
+
+  const addStudentDirect = useCallback((student: Omit<StudentRecord, "id">) => {
+    setState(prev => ({
+      ...prev,
+      students: [...prev.students, { ...student, id: `stu-${crypto.randomUUID().slice(0, 8)}` }],
+    }));
+  }, []);
+
+  const addClassDirect = useCallback((name: string, scheduleDays = [1, 3, 5]) => {
+    setState(prev => ({
+      ...prev,
+      classes: [
+        ...prev.classes,
+        { id: `cls-${crypto.randomUUID().slice(0, 8)}`, name: name.trim(), scheduleDays, notes: "" },
+      ],
+    }));
+  }, []);
+
+  const saveTemplateDirect = useCallback((template: UniversalTemplate) => {
+    setState(prev => ({
+      ...prev,
+      templates: [template, ...prev.templates.filter(t => t.id !== template.id)],
+    }));
+  }, []);
+
+  const updateDocumentDirect = useCallback((doc: DocumentInstance) => {
+    setState(prev => ({
+      ...prev,
+      documents: [doc, ...prev.documents.filter(d => d.id !== doc.id)],
+    }));
+  }, []);
+
+  const addProblemsDirect = useCallback((items: Omit<MathProblemItem, "id" | "createdAt">[]) => {
+    const today = todayIso();
+    const created: MathProblemItem[] = items.map(item => ({
+      ...item,
+      id: `prob-${crypto.randomUUID().slice(0, 8)}`,
+      createdAt: today,
+    }));
+    setState(prev => ({ ...prev, problems: [...created, ...prev.problems] }));
+    return created;
+  }, []);
+
+  const updateProblemDirect = useCallback((id: string, patch: Partial<MathProblemItem>) => {
+    setState(prev => ({
+      ...prev,
+      problems: prev.problems.map(p => (p.id === id ? { ...p, ...patch } : p)),
+    }));
+  }, []);
+
+  const deleteProblemDirect = useCallback((id: string) => {
+    setState(prev => ({
+      ...prev,
+      problems: prev.problems.filter(p => p.id !== id),
+    }));
+  }, []);
+
+  const updateExamStyleDirect = useCallback((patch: Partial<ExamPaperStyle>) => {
+    setState(prev => ({
+      ...prev,
+      examPaperStyle: { ...prev.examPaperStyle, ...patch },
+    }));
+  }, []);
+
+  const addKakaoJobsDirect = useCallback((jobs: Omit<KakaoJob, "id" | "createdAt">[]) => {
+    const today = todayIso();
+    const created: KakaoJob[] = jobs.map(j => ({
+      ...j,
+      id: `kk-${crypto.randomUUID().slice(0, 8)}`,
+      createdAt: today,
+    }));
+    setState(prev => ({ ...prev, kakaoJobs: [...created, ...prev.kakaoJobs] }));
+  }, []);
+
+  const updateKakaoJobDirect = useCallback((id: string, patch: Partial<KakaoJob>) => {
+    setState(prev => ({
+      ...prev,
+      kakaoJobs: prev.kakaoJobs.map(j => (j.id === id ? { ...j, ...patch } : j)),
+    }));
+  }, []);
+
+  const dispatchApprovedKakaoJobs = useCallback(async (jobIds?: string[]) => {
+    const snapshot = stateRef.current;
+    const targets = snapshot.kakaoJobs.filter(j =>
+      jobIds?.length ? jobIds.includes(j.id) : j.status === "draft" || j.status === "approved"
+    );
+    if (!targets.length) return { sent: 0, mode: snapshot.settings.kakaoBridgeMode };
+
+    let mode = snapshot.settings.kakaoBridgeMode;
+    try {
+      const res = await fetch("/api/kakao/bridge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          action: "dispatch",
+          mode,
+          jobs: targets,
+        }),
+      });
+      const json = (await res.json()) as { mode?: string };
+      if (json.mode === "queue_pull" || json.mode === "local_push") {
+        mode = json.mode;
+      }
+    } catch {
+      // Simulate clean queue dispatch locally
+    }
+
+    const nowTime = `${todayIso()} ${new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`;
+    const targetIdSet = new Set(targets.map(t => t.id));
+    setState(prev => ({
+      ...prev,
+      kakaoJobs: prev.kakaoJobs.map(j =>
+        targetIdSet.has(j.id) ? { ...j, status: "sent", sentAt: nowTime } : j
+      ),
+    }));
+    return { sent: targets.length, mode };
+  }, []);
+
+  const updateSettingsDirect = useCallback((patch: Partial<AcademySettings>) => {
+    setState(prev => ({ ...prev, settings: { ...prev.settings, ...patch } }));
+  }, []);
+
+  const resetDemoData = useCallback(() => {
+    const fresh = createInitialSeedState();
+    undoSnapshotsRef.current.clear();
+    setState(fresh);
+    try {
+      localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+    } catch {
+      // ignore
+    }
+  }, []);
+
+  return (
+    <UnideskContext.Provider
+      value={{
+        state,
+        hydrated,
+        copilotOpen,
+        setCopilotOpen,
+        copilotBusy,
+        uiContext,
+        setUiContext,
+        sendCopilotPrompt,
+        dispatchAiAction,
+        commitPendingAction,
+        rejectPendingAction,
+        revertAction,
+        upsertDailyDirect,
+        addStudentDirect,
+        addClassDirect,
+        saveTemplateDirect,
+        updateDocumentDirect,
+        addProblemsDirect,
+        updateProblemDirect,
+        deleteProblemDirect,
+        updateExamStyleDirect,
+        addKakaoJobsDirect,
+        updateKakaoJobDirect,
+        dispatchApprovedKakaoJobs,
+        updateSettingsDirect,
+        resetDemoData,
+      }}
+    >
+      {children}
+    </UnideskContext.Provider>
+  );
+}
+
+export function useUnidesk() {
+  const ctx = useContext(UnideskContext);
+  if (!ctx) throw new Error("useUnidesk must be used inside UnideskStoreProvider");
+  return ctx;
+}

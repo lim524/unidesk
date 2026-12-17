@@ -1,0 +1,119 @@
+@import "tailwindcss";
+@import "katex/dist/katex.min.css";
+
+:root {
+  --bg: #ffffff;
+  --text: #000000;
+  --ink: #161715;
+  --muted: #757575;
+  --subtle: #a9a9a9;
+  --hairline: #e8e8e8;
+  --surface: #f8f8f8;
+  --watermark: #efefef;
+  --violet: #540fa7;
+  --lime: #b1f163;
+  --ease-mathi: cubic-bezier(0.165, 0.84, 0.44, 1);
+  --ease-expo: cubic-bezier(0.19, 1, 0.22, 1);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html {
+  scroll-behavior: smooth;
+  background: var(--bg);
+}
+
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: "Inter", "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Noto Sans KR", sans-serif;
+  -webkit-font-smoothing: antialiased;
+  overflow-x: hidden;
+  font-feature-settings: "cv02", "cv03", "cv04", "cv11";
+}
+
+.font-mono-tabular {
+  font-family: ui-monospace, "SFMono-Regular", Menlo, Monaco, Consolas, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+/* Signature Mathi vertical-roll hover link (.c-roll) */
+.c-roll {
+  position: relative;
+  display: inline-block;
+  overflow: hidden;
+  line-height: 1.2;
+  vertical-align: middle;
+}
+
+.c-roll > span {
+  display: inline-block;
+  transition: transform 0.55s var(--ease-expo);
+}
+
+.c-roll::after {
+  content: attr(data-text);
+  position: absolute;
+  left: 0;
+  top: 100%;
+  width: 100%;
+  transition: transform 0.55s var(--ease-expo);
+}
+
+.c-roll:hover > span,
+.c-roll:hover::after {
+  transform: translateY(-100%);
+}
+
+/* Signature Mathi hover-dimming index group */
+.mathi-index-list:hover .mathi-index-row {
+  opacity: 0.28;
+}
+
+.mathi-index-list .mathi-index-row {
+  transition: opacity 0.35s var(--ease-expo), background-color 0.25s ease;
+}
+
+.mathi-index-list .mathi-index-row:hover {
+  opacity: 1 !important;
+}
+
+/* Frosted glass drawer matching mathi.jp (.versuch-notes) */
+.mathi-glass {
+  background-color: rgba(255, 255, 255, 0.86);
+  backdrop-filter: blur(18px) saturate(160%);
+  -webkit-backdrop-filter: blur(18px) saturate(160%);
+}
+
+/* Blinking colon for live Seoul clock */
+@keyframes mathi-blink {
+  0%, 49% { opacity: 1; }
+  50%, 100% { opacity: 0.18; }
+}
+
+.animate-colon {
+  animation: mathi-blink 1.2s steps(1) infinite;
+}
+
+/* Subtle custom scrollbars */
+::-webkit-scrollbar {
+  width: 5px;
+  height: 5px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: rgba(0, 0, 0, 0.16);
+}
+::-webkit-scrollbar-thumb:hover {
+  background: rgba(0, 0, 0, 0.35);
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+}
