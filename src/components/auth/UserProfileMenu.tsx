@@ -46,8 +46,7 @@ export function UserProfileMenu({
         href="/login"
         className="inline-flex items-center gap-1.5 border border-black bg-black px-2.5 py-1 font-mono-tabular text-[11px] font-medium text-white transition-colors hover:border-accent-hover hover:bg-accent-hover hover:text-accent-hover-fg"
       >
-        <LogIn size={11} />
-        로그인
+        Login
       </Link>
     );
   }
@@ -71,21 +70,9 @@ export function UserProfileMenu({
         onClick={() => setOpen(v => !v)}
         aria-expanded={open}
         aria-haspopup="menu"
-        className="inline-flex items-center gap-2 border border-[#E8E8E8] bg-white px-2 py-1 text-[11px] text-black transition-colors hover:border-black"
+        className="inline-flex items-center gap-1.5 border border-[#E8E8E8] bg-white px-2.5 py-1 text-[11px] text-black transition-colors hover:border-black"
       >
-        {avatarUrl ? (
-          <img
-            src={avatarUrl}
-            alt={displayName}
-            referrerPolicy="no-referrer"
-            className="h-5 w-5 object-cover"
-          />
-        ) : (
-          <span className="inline-flex h-5 w-5 items-center justify-center bg-accent font-mono-tabular text-[10px] font-bold text-accent-fg">
-            {initial}
-          </span>
-        )}
-        <span className="hidden max-w-[96px] truncate font-medium sm:inline">{displayName}</span>
+        <span className="max-w-[110px] truncate font-medium">{displayName}</span>
         <ChevronDown size={11} className={`text-[#757575] transition-transform ${open ? "rotate-180" : ""}`} />
       </button>
 
