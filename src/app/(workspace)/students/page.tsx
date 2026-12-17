@@ -14,6 +14,7 @@ import {
   normalizeBlockConfig,
 } from "@/core/blocks/academy-blocks";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
+import { LearningBlocksModal } from "@/components/students/LearningBlocksModal";
 import type {
   AttendanceStatus,
   AttitudeStatus,
@@ -44,6 +45,7 @@ export default function UnifiedStudentsPage() {
   const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
   const [aiLine, setAiLine] = useState("");
   const [showAddModal, setShowAddModal] = useState<"class" | "student" | null>(null);
+  const [showBlocksModal, setShowBlocksModal] = useState(false);
   const [newClassName, setNewClassName] = useState("");
   const [newStuName, setNewStuName] = useState("");
   const [newStuGrade, setNewStuGrade] = useState("고1");
@@ -166,12 +168,13 @@ export default function UnifiedStudentsPage() {
           </h1>
         </div>
         <div className="flex items-center gap-4 text-xs">
-          <Link
-            href="/settings#blocks"
+          <button
+            type="button"
+            onClick={() => setShowBlocksModal(true)}
             className="inline-flex items-center gap-1 text-[#757575] transition-colors hover:text-black"
           >
             <SlidersHorizontal size={12} /> 블록 구성
-          </Link>
+          </button>
           <button
             type="button"
             onClick={() => setShowAddModal(v => (v === "class" ? null : "class"))}
@@ -809,6 +812,8 @@ export default function UnifiedStudentsPage() {
           </tbody>
         </table>
       </div>
+
+      <LearningBlocksModal open={showBlocksModal} onClose={() => setShowBlocksModal(false)} />
     </div>
   );
 }
