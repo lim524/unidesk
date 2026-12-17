@@ -6,3 +6,7 @@ out
 !.env.example
 *.tsbuildinfo
 next-env.d.ts
+/public/typing/pdf.worker.min.mjs
+/public/typing/wasm/
+/public/typing/cmaps/
+/public/typing/standard_fonts/

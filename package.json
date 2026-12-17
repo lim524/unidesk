@@ -5,7 +5,7 @@
   "scripts": {
     "postinstall": "node scripts/prepare-typing-assets.mjs",
     "dev": "next dev --port 3000",
-    "build": "next build",
+    "build": "node scripts/prepare-typing-assets.mjs && next build",
     "start": "next start",
     "lint": "eslint",
     "typecheck": "tsc --noEmit"
