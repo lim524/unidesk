@@ -16,7 +16,6 @@ import {
   FileText,
   ImagePlus,
   Loader2,
-  Plus,
   SlidersHorizontal,
   Trash2,
   Upload,
@@ -672,14 +671,6 @@ export default function UniversalStudioPage() {
                 size={13}
                 className={`transition-transform ${libraryOpen ? "rotate-180 text-accent" : ""}`}
               />
-            </button>
-            <span className="h-3 w-px bg-[#E8E8E8]" />
-            <button
-              type="button"
-              onClick={() => setActiveTab("reference")}
-              className="inline-flex items-center gap-1 font-mono-tabular text-[11px] font-semibold text-accent hover:underline"
-            >
-              <Plus size={12} /> 가져오기 · 리믹스
             </button>
           </div>
         </div>
