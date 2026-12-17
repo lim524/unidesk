@@ -7,9 +7,12 @@ import {
   ArrowUp,
   Camera,
   Check,
+  Cloud,
   Copy,
+  Download,
   Eye,
   EyeOff,
+  KeyRound,
   LockKeyhole,
   LogOut,
   Plus,
@@ -20,6 +23,7 @@ import {
 import { useAuth } from "@/core/auth/AuthProvider";
 import { authFetch } from "@/core/auth/auth-fetch";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
+import { downloadKakaoBridgeBundle } from "@/domains/kakao/download-bridge";
 import {
   ACADEMY_PRESETS,
   BUILT_IN_BLOCK_MAP,
@@ -37,9 +41,11 @@ import { ScrambleText } from "@/components/motion/MathiPrimitives";
 
 export default function SettingsPage() {
   const { authMode, user, profile, workspace, serverPoints, updateProfile, signOut } = useAuth();
-  const { state, updateSettingsDirect, resetDemoData } = useUnidesk();
+  const { state, cloudSync, regenerateDeviceToken, updateSettingsDirect, resetDemoData } = useUnidesk();
   const [bridgeStatusMsg, setBridgeStatusMsg] = useState("");
   const [checkingBridge, setCheckingBridge] = useState(false);
+  const [downloadingBridge, setDownloadingBridge] = useState(false);
+  const [rotatingToken, setRotatingToken] = useState(false);
   const [copiedToken, setCopiedToken] = useState(false);
   const [profileName, setProfileName] = useState(profile?.displayName || "");
   const [savingProfile, setSavingProfile] = useState(false);
@@ -219,7 +225,9 @@ export default function SettingsPage() {
     try {
       const res = await authFetch("/api/kakao/bridge");
       const data = (await res.json().catch(() => ({}))) as {
+        bridgeOnline?: boolean;
         localBridgeAlive?: boolean;
+        deviceToken?: string | null;
         message?: string;
         error?: string;
       };
@@ -227,13 +235,43 @@ export default function SettingsPage() {
         setBridgeStatusMsg(data.error || `권한 확인 실패 (HTTP ${res.status})`);
         return;
       }
-      updateSettingsDirect({ kakaoBridgeConnected: Boolean(data.localBridgeAlive || true) });
+      updateSettingsDirect({
+        kakaoBridgeConnected: Boolean(data.bridgeOnline || data.localBridgeAlive),
+        ...(data.deviceToken ? { kakaoDeviceToken: data.deviceToken } : {}),
+      });
       setBridgeStatusMsg(data.message || "브리지 상태 확인 완료");
     } catch {
       setBridgeStatusMsg("브리지 상태 확인 실패");
     } finally {
       setCheckingBridge(false);
     }
+  }
+
+  async function handleDownloadBridge() {
+    setDownloadingBridge(true);
+    setBridgeStatusMsg("");
+    const res = await downloadKakaoBridgeBundle({
+      deviceToken: state.settings.kakaoDeviceToken,
+      academyName: state.settings.academyName,
+    });
+    setDownloadingBridge(false);
+    setBridgeStatusMsg(
+      res.ok
+        ? "unidesk-kakao-bridge-win.zip 다운로드 완료! 압축을 풀고 'UNIDESK_카톡발송기_실행.bat'를 실행하세요. (개인 토큰이 config.json에 자동 입력되어 있습니다)"
+        : res.error || "다운로드에 실패했습니다."
+    );
+  }
+
+  async function handleRotateToken() {
+    if (!confirm("디바이스 페어링 토큰을 재발급하면 기존 PC 발송 앱의 토큰도 새로 입력하거나 앱을 다시 다운로드해야 합니다. 계속할까요?")) {
+      return;
+    }
+    setRotatingToken(true);
+    const nextToken = await regenerateDeviceToken();
+    setRotatingToken(false);
+    setBridgeStatusMsg(
+      nextToken ? "새 디바이스 토큰이 발급되었습니다. PC 앱에 반영하거나 앱을 다시 다운로드해 주세요." : "토큰 재발급에 실패했습니다."
+    );
   }
 
   function handleCopyToken() {
@@ -723,12 +761,72 @@ export default function SettingsPage() {
       </section>
 
       {/* 06 Kakao PC Bridge */}
-      <section className="grid gap-6 border-b border-[#E8E8E8] pb-8 lg:grid-cols-12">
+      <section id="kakao-bridge" className="grid gap-6 border-b border-[#E8E8E8] pb-8 lg:grid-cols-12">
         <div className="lg:col-span-4">
-          <div className="font-mono-tabular text-[11px] font-semibold text-black">06 — KAKAO BRIDGE</div>
-          <p className="mt-1 text-xs text-[#757575]">PC 데스크톱 자동 발송기 페어링 및 모드 선택</p>
+          <div className="font-mono-tabular text-[11px] font-semibold text-black">06 — KAKAO BRIDGE &amp; CLOUD</div>
+          <p className="mt-1 text-xs leading-relaxed text-[#757575]">
+            Supabase 클라우드 동기화 상태와 Windows 카카오톡 PC 자동 발송 앱 다운로드·페어링
+          </p>
         </div>
         <div className="space-y-4 lg:col-span-8">
+          {/* Live Cloud Sync + Desktop Bridge Status Strip */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border border-[#E8E8E8] bg-[#FAFAFA] px-4 py-3 text-xs">
+            <div className="flex flex-wrap items-center gap-4">
+              <span className="inline-flex items-center gap-1.5 font-mono-tabular text-[11px]">
+                <Cloud size={12} className="text-accent" />
+                <strong className="text-black">SUPABASE SYNC:</strong>{" "}
+                <span className="text-[#555555]">
+                  {cloudSync.status === "synced"
+                    ? "연결됨 (자동 저장)"
+                    : cloudSync.status === "saving"
+                      ? "저장 중…"
+                      : cloudSync.status === "loading"
+                        ? "불러오는 중…"
+                        : cloudSync.status === "migration_needed"
+                          ? "SQL 마이그레이션 필요"
+                          : cloudSync.status === "local"
+                            ? "로컬 모드"
+                            : "연결 오류"}
+                </span>
+              </span>
+              <span className="h-3 w-px bg-[#D1D1D1]" />
+              <span className="inline-flex items-center gap-1.5 font-mono-tabular text-[11px]">
+                <span
+                  className={`inline-block h-2 w-2 ${
+                    cloudSync.bridgeOnline ? "bg-[#16A34A]" : "bg-[#A9A9A9]"
+                  }`}
+                />
+                <strong className="text-black">PC 발송 앱:</strong>{" "}
+                <span className={cloudSync.bridgeOnline ? "font-semibold text-[#16A34A]" : "text-[#757575]"}>
+                  {cloudSync.bridgeOnline
+                    ? `ONLINE (${cloudSync.bridgeHostname || "Windows PC"}${cloudSync.bridgeVersion ? ` · v${cloudSync.bridgeVersion}` : ""})`
+                    : "OFFLINE"}
+                </span>
+              </span>
+            </div>
+
+            <button
+              type="button"
+              disabled={downloadingBridge}
+              onClick={() => void handleDownloadBridge()}
+              className="inline-flex items-center gap-1.5 bg-black px-4 py-2 font-mono-tabular text-[11px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-40"
+            >
+              <Download size={12} />
+              {downloadingBridge ? "PACKAGING…" : "Windows 카톡 발송 앱 다운로드 (.zip)"}
+            </button>
+          </div>
+
+          {cloudSync.status === "migration_needed" && (
+            <div className="border-l-2 border-accent bg-[#FAFAFA] px-4 py-3 text-xs leading-relaxed text-[#333333]">
+              <strong className="text-black">Supabase SQL 1회 실행 안내:</strong> Supabase 대시보드 →{" "}
+              <code className="bg-white px-1 font-mono-tabular text-[11px]">SQL Editor</code>에서{" "}
+              <code className="bg-white px-1 font-mono-tabular text-[11px]">
+                supabase/migrations/202612170002_unidesk_cloud_sync_and_kakao.sql
+              </code>{" "}
+              파일 내용을 실행한 뒤 새로고침하면 클라우드 동기화와 카톡 자동 발송 큐가 즉시 활성화됩니다.
+            </div>
+          )}
+
           <div className="grid gap-3 sm:grid-cols-2">
             <button
               type="button"
@@ -739,8 +837,10 @@ export default function SettingsPage() {
                   : "border-[#E8E8E8]"
               }`}
             >
-              <div className="text-xs font-semibold text-black">DB 발송 큐 Pull (권장)</div>
-              <p className="mt-1 text-[11px] text-[#757575]">클라우드 배포 환경에서도 PC 앱이 큐를 자동 수거</p>
+              <div className="text-xs font-semibold text-black">Supabase 발송 큐 Pull (권장)</div>
+              <p className="mt-1 text-[11px] text-[#757575]">
+                클라우드 배포 환경에서도 Windows PC 앱이 승인된 잡을 자동 수거해 발송
+              </p>
             </button>
             <button
               type="button"
@@ -752,22 +852,34 @@ export default function SettingsPage() {
               }`}
             >
               <div className="text-xs font-semibold text-black">로컬 직접 호출 (127.0.0.1:5005)</div>
-              <p className="mt-1 text-[11px] text-[#757575]">기존 PC 데스크톱 앱 로컬 브리지 호환</p>
+              <p className="mt-1 text-[11px] text-[#757575]">로컬 개발 환경에서 PC 앱 포트로 직접 전송</p>
             </button>
           </div>
 
           <div className="flex flex-wrap items-center justify-between gap-3 border border-black bg-[#FAFAFA] px-4 py-3 text-xs">
-            <div>
-              <div className="font-mono-tabular text-[10px] text-[#A9A9A9]">DEVICE PAIRING TOKEN</div>
-              <div className="mt-0.5 font-mono-tabular text-black">{state.settings.kakaoDeviceToken}</div>
+            <div className="min-w-0">
+              <div className="font-mono-tabular text-[10px] text-[#A9A9A9]">
+                DEVICE PAIRING TOKEN (다운로드 ZIP의 config.json에 자동 포함됨)
+              </div>
+              <div className="mt-0.5 truncate font-mono-tabular text-black">
+                {state.settings.kakaoDeviceToken}
+              </div>
             </div>
-            <div className="flex items-center gap-2">
+            <div className="flex flex-wrap items-center gap-2">
               <button
                 type="button"
                 onClick={handleCopyToken}
                 className="inline-flex items-center gap-1 border border-black bg-white px-3 py-1.5 font-mono-tabular text-[10px] hover:bg-black hover:text-white"
               >
                 <Copy size={11} /> {copiedToken ? "COPIED" : "COPY"}
+              </button>
+              <button
+                type="button"
+                disabled={rotatingToken}
+                onClick={() => void handleRotateToken()}
+                className="inline-flex items-center gap-1 border border-[#D1D1D1] bg-white px-3 py-1.5 font-mono-tabular text-[10px] text-[#555555] hover:border-black hover:text-black disabled:opacity-40"
+              >
+                <KeyRound size={11} /> {rotatingToken ? "…" : "재발급"}
               </button>
               <button
                 type="button"
@@ -779,6 +891,12 @@ export default function SettingsPage() {
               </button>
             </div>
           </div>
+
+          <ol className="space-y-1 text-[11px] leading-relaxed text-[#757575]">
+            <li>1. 위 <strong className="text-black">Windows 카톡 발송 앱 다운로드 (.zip)</strong> 클릭 후 압축을 풀어주세요.</li>
+            <li>2. Windows PC에서 <strong className="text-black">카카오톡 PC</strong>를 로그인해 둔 상태로 <code className="font-mono-tabular text-black">UNIDESK_카톡발송기_실행.bat</code>를 실행하세요.</li>
+            <li>3. 앱이 자동으로 연결되면 Studio의 <strong className="text-black">03 카톡 큐</strong>에서 발송 확정 시 순차 자동 전송되고 상태가 실시간 <code className="font-mono-tabular text-black">SENT</code>로 바뀝니다.</li>
+          </ol>
 
           {bridgeStatusMsg && (
             <div className="border-l-2 border-accent bg-[#FAFAFA] px-3 py-2 text-xs text-black">

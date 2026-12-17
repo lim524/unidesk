@@ -23,7 +23,7 @@ const NAV_ITEMS = [
 function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const { workspace, serverPoints } = useAuth();
-  const { state, copilotOpen, setCopilotOpen, setUiContext } = useUnidesk();
+  const { state, cloudSync, copilotOpen, setCopilotOpen, setUiContext } = useUnidesk();
 
   useEffect(() => {
     setUiContext(prev => ({ ...prev, route: pathname || "/desk" }));
@@ -75,10 +75,23 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
           <div className="hidden items-center gap-3 xl:flex">
             <span className="text-[#757575]">{workspace?.name || state.settings.academyName}</span>
             <LiveKstClock />
-            <span className="inline-flex items-center gap-1.5 font-mono-tabular text-[#757575]">
+            <span
+              className="inline-flex items-center gap-1.5 font-mono-tabular text-[#757575]"
+              title={
+                cloudSync.bridgeOnline
+                  ? `PC 카톡 발송 앱 연결됨 (${cloudSync.bridgeHostname || "Windows"})`
+                  : cloudSync.status === "synced"
+                    ? "Supabase 클라우드 동기화됨"
+                    : "로컬 캐시 모드"
+              }
+            >
               <span
                 className={`inline-block h-1.5 w-1.5 ${
-                  state.settings.kakaoBridgeConnected ? "bg-[#B1F163]" : "bg-[#A9A9A9]"
+                  cloudSync.bridgeOnline
+                    ? "bg-[#16A34A]"
+                    : cloudSync.status === "synced"
+                      ? "bg-accent"
+                      : "bg-[#A9A9A9]"
                 }`}
               />
               {(serverPoints?.balance ?? state.settings.aiPointsBalance).toLocaleString()}P

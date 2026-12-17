@@ -3,6 +3,8 @@
 import React, { createContext, useCallback, useContext, useEffect, useRef, useState } from "react";
 import { createInitialSeedState, todayIso } from "../data/seed-data";
 import { authFetch } from "../auth/auth-fetch";
+import { useAuth } from "../auth/AuthProvider";
+import { getSupabaseBrowserClient } from "../supabase/client";
 import { applyAccentPreset, DEFAULT_ACCENT_ID } from "../theme/accent-presets";
 import {
   ACADEMY_PRESETS,
@@ -38,9 +40,20 @@ export interface UiCopilotContext {
   activeProblemId?: string;
 }
 
+export interface CloudSyncState {
+  status: "local" | "loading" | "synced" | "saving" | "migration_needed" | "error";
+  lastSavedAt?: string;
+  bridgeOnline: boolean;
+  bridgeHostname?: string | null;
+  bridgeVersion?: string | null;
+  bridgeLastSeenAt?: string | null;
+}
+
 interface UnideskContextValue {
   state: UnideskState;
   hydrated: boolean;
+  cloudSync: CloudSyncState;
+  regenerateDeviceToken: () => Promise<string | null>;
   copilotOpen: boolean;
   setCopilotOpen: React.Dispatch<React.SetStateAction<boolean>>;
   copilotBusy: boolean;
@@ -78,7 +91,7 @@ interface UnideskContextValue {
   updateExamStyleDirect: (patch: Partial<ExamPaperStyle>) => void;
   addKakaoJobsDirect: (jobs: Omit<KakaoJob, "id" | "createdAt">[]) => void;
   updateKakaoJobDirect: (id: string, patch: Partial<KakaoJob>) => void;
-  dispatchApprovedKakaoJobs: (jobIds?: string[]) => Promise<{ sent: number; mode: string }>;
+  dispatchApprovedKakaoJobs: (jobIds?: string[]) => Promise<{ sent: number; queued: number; mode: string }>;
   updateSettingsDirect: (patch: Partial<AcademySettings>) => void;
   addMemoDirect: (memo: Omit<WorkspaceMemo, "id" | "createdAt" | "updatedAt">) => void;
   updateMemoDirect: (id: string, patch: Partial<Omit<WorkspaceMemo, "id" | "createdAt">>) => void;
@@ -664,8 +677,13 @@ function applyActionToState(prev: UnideskState, action: AiActionPayload): Unides
 }
 
 export function UnideskStoreProvider({ children }: { children: React.ReactNode }) {
+  const { authMode, user } = useAuth();
   const [state, setState] = useState<UnideskState>(() => createInitialSeedState());
   const [hydrated, setHydrated] = useState(false);
+  const [cloudSync, setCloudSync] = useState<CloudSyncState>({
+    status: authMode === "supabase" ? "loading" : "local",
+    bridgeOnline: false,
+  });
   const [copilotOpen, setCopilotOpen] = useState(true);
   const [copilotBusy, setCopilotBusy] = useState(false);
   const [uiContext, setUiContext] = useState<UiCopilotContext>({ route: "/desk" });
@@ -674,6 +692,11 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
   const undoSnapshotsRef = useRef<Map<string, UnideskState>>(new Map());
   const stateRef = useRef<UnideskState>(state);
   stateRef.current = state;
+
+  // Cloud sync refs to prevent echo loops
+  const cloudReadyRef = useRef(false);
+  const suppressCloudPushRef = useRef(false);
+  const lastPushedAtRef = useRef<string>("");
 
   useEffect(() => {
     try {
@@ -749,6 +772,313 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
       // ignore quota error
     }
   }, [state, hydrated]);
+
+  // ---------- Supabase Cloud Sync (Load + Realtime Subscription) ----------
+  useEffect(() => {
+    if (!hydrated) return;
+    const supabase = getSupabaseBrowserClient();
+    if (authMode !== "supabase" || !supabase || !user?.id) {
+      cloudReadyRef.current = false;
+      setCloudSync({ status: "local", bridgeOnline: false });
+      return;
+    }
+
+    let alive = true;
+    const ownerId = user.id;
+
+    const computeBridgeOnline = (lastSeen?: string | null) => {
+      if (!lastSeen) return false;
+      const age = Date.now() - new Date(lastSeen).getTime();
+      return age >= 0 && age <= 45_000;
+    };
+
+    const mapDbJobToLocal = (row: Record<string, unknown>): KakaoJob => ({
+      id: String(row.id || ""),
+      batchId: String(row.batch_id || ""),
+      studentId: row.student_id ? String(row.student_id) : undefined,
+      studentName: String(row.student_name || ""),
+      recipientName: String(row.recipient_name || ""),
+      templateName: String(row.template_name || ""),
+      messageText: String(row.message_text || ""),
+      attachmentPreviewUrl: row.attachment_data_url ? String(row.attachment_data_url) : undefined,
+      status: (row.status as KakaoJob["status"]) || "approved",
+      errorMessage: row.error_message ? String(row.error_message) : undefined,
+      sentAt: row.sent_at
+        ? new Date(String(row.sent_at)).toLocaleString("ko-KR", {
+            month: "2-digit",
+            day: "2-digit",
+            hour: "2-digit",
+            minute: "2-digit",
+          })
+        : undefined,
+      createdAt: String(row.created_at || todayIso()).slice(0, 10),
+    });
+
+    async function bootstrapCloud() {
+      if (!supabase) return;
+      setCloudSync(prev => ({ ...prev, status: "loading" }));
+
+      const { data: ws, error: wsErr } = await supabase
+        .from("unidesk_workspaces")
+        .select("state, device_token, bridge_last_seen_at, bridge_hostname, bridge_version, updated_at")
+        .eq("owner_id", ownerId)
+        .maybeSingle();
+
+      if (!alive) return;
+
+      if (wsErr) {
+        const missingTable =
+          wsErr.code === "42P01" || /does not exist|schema cache/i.test(wsErr.message || "");
+        cloudReadyRef.current = false;
+        setCloudSync({
+          status: missingTable ? "migration_needed" : "error",
+          bridgeOnline: false,
+        });
+        return;
+      }
+
+      const { data: dbJobs } = await supabase
+        .from("unidesk_kakao_jobs")
+        .select("*")
+        .eq("owner_id", ownerId)
+        .order("created_at", { ascending: false })
+        .limit(80);
+
+      if (!alive) return;
+
+      if (ws && ws.state && typeof ws.state === "object" && Array.isArray((ws.state as Partial<UnideskState>).templates)) {
+        const remote = ws.state as Partial<UnideskState>;
+        const cloudJobs = Array.isArray(dbJobs)
+          ? dbJobs.map(r => mapDbJobToLocal(r as Record<string, unknown>))
+          : [];
+        const cloudJobIds = new Set(cloudJobs.map(j => j.id));
+        const draftLocalOnly = (remote.kakaoJobs || []).filter(
+          j => j.status === "draft" && !cloudJobIds.has(j.id)
+        );
+
+        suppressCloudPushRef.current = true;
+        setState(prev => ({
+          ...prev,
+          ...remote,
+          classes: Array.isArray(remote.classes) ? remote.classes : prev.classes,
+          students: Array.isArray(remote.students) ? remote.students : prev.students,
+          dailyRecords: Array.isArray(remote.dailyRecords) ? remote.dailyRecords : prev.dailyRecords,
+          templates: Array.isArray(remote.templates)
+            ? remote.templates.map(t => ({
+                ...t,
+                syncWithAcademyBlocks:
+                  typeof t.syncWithAcademyBlocks === "boolean"
+                    ? t.syncWithAcademyBlocks
+                    : t.category === "student_report",
+              }))
+            : prev.templates,
+          memos: Array.isArray(remote.memos) ? remote.memos : prev.memos,
+          kakaoJobs: [...cloudJobs, ...draftLocalOnly],
+          settings: {
+            ...prev.settings,
+            ...(remote.settings || {}),
+            accentColorId: remote.settings?.accentColorId ?? prev.settings.accentColorId ?? DEFAULT_ACCENT_ID,
+            blockConfig: normalizeBlockConfig(remote.settings?.blockConfig ?? prev.settings.blockConfig),
+            kakaoDeviceToken: ws.device_token || prev.settings.kakaoDeviceToken,
+            kakaoBridgeConnected: computeBridgeOnline(ws.bridge_last_seen_at),
+          },
+        }));
+        cloudReadyRef.current = true;
+        setCloudSync({
+          status: "synced",
+          lastSavedAt: ws.updated_at || new Date().toISOString(),
+          bridgeOnline: computeBridgeOnline(ws.bridge_last_seen_at),
+          bridgeHostname: ws.bridge_hostname,
+          bridgeVersion: ws.bridge_version,
+          bridgeLastSeenAt: ws.bridge_last_seen_at,
+        });
+      } else {
+        // First time cloud user — initialize row from current local state
+        const snapshot = stateRef.current;
+        const nowIso = new Date().toISOString();
+        lastPushedAtRef.current = nowIso;
+        const { data: inserted, error: insErr } = await supabase
+          .from("unidesk_workspaces")
+          .upsert(
+            {
+              owner_id: ownerId,
+              academy_name: snapshot.settings.academyName,
+              state: {
+                ...snapshot,
+                copilotMessages: snapshot.copilotMessages.slice(-40),
+              },
+              updated_at: nowIso,
+            },
+            { onConflict: "owner_id" }
+          )
+          .select("device_token, updated_at")
+          .single();
+
+        if (!alive) return;
+        if (!insErr && inserted) {
+          suppressCloudPushRef.current = true;
+          setState(prev => ({
+            ...prev,
+            settings: {
+              ...prev.settings,
+              kakaoDeviceToken: inserted.device_token || prev.settings.kakaoDeviceToken,
+            },
+          }));
+          cloudReadyRef.current = true;
+          setCloudSync({
+            status: "synced",
+            lastSavedAt: inserted.updated_at || nowIso,
+            bridgeOnline: false,
+          });
+        } else {
+          cloudReadyRef.current = false;
+          setCloudSync({ status: "error", bridgeOnline: false });
+        }
+      }
+    }
+
+    void bootstrapCloud();
+
+    // Realtime channel for multi-device sync + live Kakao Auto-Sender status updates
+    const channel = supabase
+      .channel(`unidesk-sync-${ownerId}`)
+      .on(
+        "postgres_changes",
+        {
+          event: "UPDATE",
+          schema: "public",
+          table: "unidesk_workspaces",
+          filter: `owner_id=eq.${ownerId}`,
+        },
+        payload => {
+          const row = payload.new as {
+            state?: Partial<UnideskState>;
+            device_token?: string;
+            bridge_last_seen_at?: string | null;
+            bridge_hostname?: string | null;
+            bridge_version?: string | null;
+            updated_at?: string;
+          };
+          const online = computeBridgeOnline(row.bridge_last_seen_at);
+          setCloudSync(prev => ({
+            ...prev,
+            status: "synced",
+            bridgeOnline: online,
+            bridgeHostname: row.bridge_hostname ?? prev.bridgeHostname,
+            bridgeVersion: row.bridge_version ?? prev.bridgeVersion,
+            bridgeLastSeenAt: row.bridge_last_seen_at ?? prev.bridgeLastSeenAt,
+          }));
+
+          // Only apply remote state if it came from another browser/device
+          if (row.updated_at && row.updated_at !== lastPushedAtRef.current && row.state) {
+            const remote = row.state;
+            suppressCloudPushRef.current = true;
+            setState(prev => ({
+              ...prev,
+              ...remote,
+              kakaoJobs: prev.kakaoJobs, // managed by unidesk_kakao_jobs realtime below
+              settings: {
+                ...prev.settings,
+                ...(remote.settings || {}),
+                kakaoDeviceToken: row.device_token || prev.settings.kakaoDeviceToken,
+                kakaoBridgeConnected: online,
+              },
+            }));
+          }
+        }
+      )
+      .on(
+        "postgres_changes",
+        {
+          event: "*",
+          schema: "public",
+          table: "unidesk_kakao_jobs",
+          filter: `owner_id=eq.${ownerId}`,
+        },
+        payload => {
+          if (payload.eventType === "DELETE") {
+            const oldId = String((payload.old as { id?: string })?.id || "");
+            if (!oldId) return;
+            suppressCloudPushRef.current = true;
+            setState(prev => ({
+              ...prev,
+              kakaoJobs: prev.kakaoJobs.filter(j => j.id !== oldId),
+            }));
+            return;
+          }
+          const mapped = mapDbJobToLocal(payload.new as Record<string, unknown>);
+          suppressCloudPushRef.current = true;
+          setState(prev => {
+            const exists = prev.kakaoJobs.some(j => j.id === mapped.id);
+            return {
+              ...prev,
+              kakaoJobs: exists
+                ? prev.kakaoJobs.map(j => (j.id === mapped.id ? { ...j, ...mapped } : j))
+                : [mapped, ...prev.kakaoJobs],
+            };
+          });
+        }
+      )
+      .subscribe();
+
+    // Periodic bridge heartbeat staleness check (every 20s)
+    const hbTimer = window.setInterval(() => {
+      setCloudSync(prev => ({
+        ...prev,
+        bridgeOnline: computeBridgeOnline(prev.bridgeLastSeenAt),
+      }));
+    }, 20_000);
+
+    return () => {
+      alive = false;
+      window.clearInterval(hbTimer);
+      void supabase.removeChannel(channel);
+    };
+  }, [hydrated, authMode, user?.id]);
+
+  // ---------- Debounced Auto-Save to Supabase Cloud ----------
+  useEffect(() => {
+    if (!hydrated || !cloudReadyRef.current || authMode !== "supabase" || !user?.id) return;
+    if (suppressCloudPushRef.current) {
+      suppressCloudPushRef.current = false;
+      return;
+    }
+
+    const supabase = getSupabaseBrowserClient();
+    if (!supabase) return;
+
+    const ownerId = user.id;
+    setCloudSync(prev => (prev.status === "synced" ? { ...prev, status: "saving" } : prev));
+
+    const timer = window.setTimeout(async () => {
+      const snapshot = stateRef.current;
+      const nowIso = new Date().toISOString();
+      lastPushedAtRef.current = nowIso;
+
+      const compactState: UnideskState = {
+        ...snapshot,
+        copilotMessages: snapshot.copilotMessages.slice(-40),
+        actionLogs: snapshot.actionLogs.slice(0, 60),
+      };
+
+      const { error } = await supabase
+        .from("unidesk_workspaces")
+        .update({
+          academy_name: snapshot.settings.academyName,
+          state: compactState,
+          updated_at: nowIso,
+        })
+        .eq("owner_id", ownerId);
+
+      if (!error) {
+        setCloudSync(prev => ({ ...prev, status: "synced", lastSavedAt: nowIso }));
+      } else {
+        setCloudSync(prev => ({ ...prev, status: "error" }));
+      }
+    }, 900);
+
+    return () => window.clearTimeout(timer);
+  }, [state, hydrated, authMode, user?.id]);
 
   const dispatchAiAction = useCallback(
     (action: AiActionPayload, forceAuto = false): AiActionLogEntry => {
@@ -1174,9 +1504,12 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
     const targets = snapshot.kakaoJobs.filter(j =>
       jobIds?.length ? jobIds.includes(j.id) : j.status === "draft" || j.status === "approved"
     );
-    if (!targets.length) return { sent: 0, mode: snapshot.settings.kakaoBridgeMode };
+    if (!targets.length) return { sent: 0, queued: 0, mode: snapshot.settings.kakaoBridgeMode };
 
     let mode = snapshot.settings.kakaoBridgeMode;
+    let persistedToCloud = false;
+    let directSent = false;
+
     try {
       const res = await authFetch("/api/kakao/bridge", {
         method: "POST",
@@ -1187,23 +1520,67 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
           jobs: targets,
         }),
       });
-      const json = (await res.json()) as { mode?: string };
+      const json = (await res.json().catch(() => ({}))) as {
+        mode?: string;
+        persistedToCloud?: boolean;
+        status?: string;
+      };
       if (json.mode === "queue_pull" || json.mode === "local_push") {
         mode = json.mode;
       }
+      persistedToCloud = Boolean(json.persistedToCloud);
+      directSent = json.status === "sent";
     } catch {
-      // Simulate clean queue dispatch locally
+      // fallback to local status update
     }
 
     const nowTime = `${todayIso()} ${new Date().toLocaleTimeString("ko-KR", { hour: "2-digit", minute: "2-digit" })}`;
     const targetIdSet = new Set(targets.map(t => t.id));
+
+    if (persistedToCloud && !directSent) {
+      // Cloud Queue Pull mode: mark as approved (waiting for Windows PC Auto-Sender to pick up & mark sent live!)
+      setState(prev => ({
+        ...prev,
+        kakaoJobs: prev.kakaoJobs.map(j =>
+          targetIdSet.has(j.id) ? { ...j, status: "approved", errorMessage: undefined } : j
+        ),
+      }));
+      return { sent: 0, queued: targets.length, mode };
+    }
+
     setState(prev => ({
       ...prev,
       kakaoJobs: prev.kakaoJobs.map(j =>
         targetIdSet.has(j.id) ? { ...j, status: "sent", sentAt: nowTime } : j
       ),
     }));
-    return { sent: targets.length, mode };
+    return { sent: targets.length, queued: 0, mode };
+  }, []);
+
+  const regenerateDeviceToken = useCallback(async (): Promise<string | null> => {
+    try {
+      const res = await authFetch("/api/kakao/bridge", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action: "regenerate_token" }),
+      });
+      const json = (await res.json().catch(() => ({}))) as { ok?: boolean; deviceToken?: string };
+      if (res.ok && json.deviceToken) {
+        setState(prev => ({
+          ...prev,
+          settings: {
+            ...prev.settings,
+            kakaoDeviceToken: json.deviceToken!,
+            kakaoBridgeConnected: false,
+          },
+        }));
+        setCloudSync(prev => ({ ...prev, bridgeOnline: false, bridgeHostname: null }));
+        return json.deviceToken;
+      }
+    } catch {
+      // ignore
+    }
+    return null;
   }, []);
 
   const updateSettingsDirect = useCallback((patch: Partial<AcademySettings>) => {
@@ -1289,6 +1666,8 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
       value={{
         state,
         hydrated,
+        cloudSync,
+        regenerateDeviceToken,
         copilotOpen,
         setCopilotOpen,
         copilotBusy,

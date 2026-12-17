@@ -16,6 +16,7 @@ import {
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { authFetch } from "@/core/auth/auth-fetch";
 import { UniversalTemplateRenderer } from "@/domains/templates/UniversalTemplateRenderer";
+import { downloadKakaoBridgeBundle } from "@/domains/kakao/download-bridge";
 import {
   BUILT_IN_BLOCK_MAP,
   getReportVisibleBuiltInBlocks,
@@ -59,6 +60,7 @@ const GRAPH_PRESETS: Array<{
 export default function UniversalStudioPage() {
   const {
     state,
+    cloudSync,
     setUiContext,
     saveTemplateDirect,
     dispatchAiAction,
@@ -103,6 +105,7 @@ export default function UniversalStudioPage() {
   const [refStatus, setRefStatus] = useState("");
 
   const [sendingKakao, setSendingKakao] = useState(false);
+  const [downloadingBridge, setDownloadingBridge] = useState(false);
   const [kakaoBanner, setKakaoBanner] = useState("");
 
   const previewRef = useRef<HTMLDivElement>(null);
@@ -368,10 +371,32 @@ export default function UniversalStudioPage() {
     setSendingKakao(true);
     const res = await dispatchApprovedKakaoJobs();
     setSendingKakao(false);
+    if (res.queued > 0) {
+      setKakaoBanner(
+        cloudSync.bridgeOnline
+          ? `${res.queued}건을 Supabase 발송 큐에 등록했습니다. 연결된 PC 앱(${cloudSync.bridgeHostname || "Windows PC"})이 순차 발송하며 완료 시 실시간 반영됩니다.`
+          : `${res.queued}건을 Supabase 발송 큐에 등록했습니다. Windows PC에서 UNIDESK 카톡 발송 앱을 실행하면 자동으로 전송됩니다.`
+      );
+    } else {
+      setKakaoBanner(
+        `${res.sent}건 발송 완료 (${
+          res.mode === "local_push" ? "로컬 PC 브리지" : "발송 큐 처리"
+        })`
+      );
+    }
+  }
+
+  async function handleDownloadBridgeApp() {
+    setDownloadingBridge(true);
+    const res = await downloadKakaoBridgeBundle({
+      deviceToken: state.settings.kakaoDeviceToken,
+      academyName: state.settings.academyName,
+    });
+    setDownloadingBridge(false);
     setKakaoBanner(
-      `${res.sent}건 발송 확정 완료 (${
-        res.mode === "local_push" ? "로컬 PC 브리지" : "DB 발송 큐 → PC 앱 수거"
-      })`
+      res.ok
+        ? "Windows 카톡 발송 앱(unidesk-kakao-bridge-win.zip) 다운로드 완료! 압축 해제 후 'UNIDESK_카톡발송기_실행.bat'를 실행하세요."
+        : res.error || "다운로드 실패"
     );
   }
 
@@ -1103,20 +1128,42 @@ export default function UniversalStudioPage() {
           >
             <div className="flex flex-wrap items-center justify-between gap-4 border-b border-[#E8E8E8] pb-4">
               <div>
-                <div className="font-mono-tabular text-[10px] text-accent">
-                  TIER 03 · KAKAO DISPATCH QUEUE
+                <div className="flex flex-wrap items-center gap-2 font-mono-tabular text-[10px]">
+                  <span className="text-accent">TIER 03 · KAKAO DISPATCH QUEUE</span>
+                  <span className="text-[#D1D1D1]">|</span>
+                  <span className="inline-flex items-center gap-1.5 text-[#555555]">
+                    <span
+                      className={`inline-block h-1.5 w-1.5 ${
+                        cloudSync.bridgeOnline ? "bg-[#16A34A]" : "bg-[#A9A9A9]"
+                      }`}
+                    />
+                    {cloudSync.bridgeOnline
+                      ? `PC 발송 앱 ONLINE (${cloudSync.bridgeHostname || "Windows"})`
+                      : "PC 발송 앱 미연결"}
+                  </span>
                 </div>
                 <h2 className="mt-1 text-base font-semibold text-black">카카오톡 자동 발송 큐</h2>
               </div>
-              <button
-                type="button"
-                disabled={sendingKakao || pendingJobs.length === 0}
-                onClick={handleConfirmDispatch}
-                className="inline-flex items-center gap-2 bg-accent px-5 py-2.5 text-xs font-medium text-accent-fg transition-colors hover:bg-black hover:text-white disabled:opacity-30"
-              >
-                {sendingKakao && <Loader2 size={13} className="animate-spin" />}
-                대기 {pendingJobs.length}건 최종 발송 확정
-              </button>
+              <div className="flex flex-wrap items-center gap-2">
+                <button
+                  type="button"
+                  disabled={downloadingBridge}
+                  onClick={() => void handleDownloadBridgeApp()}
+                  className="inline-flex items-center gap-1.5 border border-black bg-white px-3.5 py-2.5 font-mono-tabular text-[11px] font-medium text-black transition-colors hover:bg-black hover:text-white disabled:opacity-40"
+                >
+                  <Download size={12} />
+                  {downloadingBridge ? "PACKAGING…" : "PC 발송 앱 다운로드"}
+                </button>
+                <button
+                  type="button"
+                  disabled={sendingKakao || pendingJobs.length === 0}
+                  onClick={handleConfirmDispatch}
+                  className="inline-flex items-center gap-2 bg-accent px-5 py-2.5 text-xs font-medium text-accent-fg transition-colors hover:bg-black hover:text-white disabled:opacity-30"
+                >
+                  {sendingKakao && <Loader2 size={13} className="animate-spin" />}
+                  대기 {pendingJobs.length}건 최종 발송 확정
+                </button>
+              </div>
             </div>
 
             {kakaoBanner && (
@@ -1126,6 +1173,11 @@ export default function UniversalStudioPage() {
             )}
 
             <div className="divide-y divide-[#E8E8E8]">
+              {state.kakaoJobs.length === 0 && (
+                <p className="py-10 text-center text-xs text-[#757575]">
+                  발송 대기 중인 카카오톡 항목이 없습니다. 양식 · 프리뷰 탭에서 &apos;카톡 큐 담기&apos;를 눌러 초안을 추가하세요.
+                </p>
+              )}
               {state.kakaoJobs.map((job, idx) => (
                 <div key={job.id} className="flex flex-col justify-between gap-2 py-4 sm:flex-row sm:items-center">
                   <div className="min-w-0 flex-1">
@@ -1137,10 +1189,24 @@ export default function UniversalStudioPage() {
                       <span className="text-[11px] text-[#757575]">{job.templateName}</span>
                       <span
                         className={`font-mono-tabular text-[10px] font-semibold ${
-                          job.status === "sent" ? "text-[#757575]" : "text-accent"
+                          job.status === "sent"
+                            ? "text-[#16A34A]"
+                            : job.status === "failed"
+                              ? "text-[#B91C1C]"
+                              : job.status === "sending" || job.status === "approved"
+                                ? "text-accent"
+                                : "text-[#757575]"
                         }`}
                       >
-                        {job.status === "sent" ? `● SENT (${job.sentAt || ""})` : "○ DRAFT"}
+                        {job.status === "sent"
+                          ? `● SENT (${job.sentAt || ""})`
+                          : job.status === "sending"
+                            ? "◐ SENDING (PC 발송 중…)"
+                            : job.status === "approved"
+                              ? "◎ QUEUED (PC 수거 대기)"
+                              : job.status === "failed"
+                                ? `✕ FAILED (${job.errorMessage || "오류"})`
+                                : "○ DRAFT"}
                       </span>
                     </div>
                     <p className="mt-1.5 pl-6 text-xs leading-relaxed text-[#757575]">{job.messageText}</p>
