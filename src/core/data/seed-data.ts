@@ -649,6 +649,7 @@ export function createInitialSeedState(): UnideskState {
     problems,
     examPaperStyle,
     kakaoJobs,
+    memos: [],
     actionLogs: [],
     copilotMessages: [
       {

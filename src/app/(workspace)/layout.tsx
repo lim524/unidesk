@@ -16,7 +16,8 @@ const NAV_ITEMS = [
   { href: "/students", no: "02", label: "Students", kor: "학생 시트" },
   { href: "/studio", no: "03", label: "Studio", kor: "만능 템플릿" },
   { href: "/problems", no: "04", label: "Problems", kor: "문제 · 시험지" },
-  { href: "/settings", no: "05", label: "Settings", kor: "설정" },
+  { href: "/memo", no: "05", label: "Memo", kor: "메모 · 인수인계" },
+  { href: "/settings", no: "06", label: "Settings", kor: "설정" },
 ];
 
 function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
@@ -30,6 +31,7 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
 
   const pendingApprovals = state.actionLogs.filter(a => a.status === "pending_approval").length;
   const draftKakao = state.kakaoJobs.filter(j => j.status === "draft" || j.status === "approved").length;
+  const openMemos = (state.memos || []).filter(m => !m.done).length;
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-white text-black print:block print:h-auto print:w-auto print:overflow-visible">
@@ -55,6 +57,11 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
                   {item.href === "/studio" && draftKakao > 0 && (
                     <span className="font-mono-tabular text-[10px] font-semibold text-accent">
                       ({draftKakao})
+                    </span>
+                  )}
+                  {item.href === "/memo" && openMemos > 0 && (
+                    <span className="font-mono-tabular text-[10px] font-semibold text-accent">
+                      ({openMemos})
                     </span>
                   )}
                 </div>

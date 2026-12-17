@@ -18,6 +18,7 @@ import type {
   StudentRecord,
   UnideskState,
   UniversalTemplate,
+  WorkspaceMemo,
 } from "../types";
 
 const LEGACY_STORAGE_KEY = "unidesk:v2.4:state";
@@ -72,6 +73,10 @@ interface UnideskContextValue {
   updateKakaoJobDirect: (id: string, patch: Partial<KakaoJob>) => void;
   dispatchApprovedKakaoJobs: (jobIds?: string[]) => Promise<{ sent: number; mode: string }>;
   updateSettingsDirect: (patch: Partial<AcademySettings>) => void;
+  addMemoDirect: (memo: Omit<WorkspaceMemo, "id" | "createdAt" | "updatedAt">) => void;
+  updateMemoDirect: (id: string, patch: Partial<Omit<WorkspaceMemo, "id" | "createdAt">>) => void;
+  toggleMemoDirect: (id: string) => void;
+  deleteMemoDirect: (id: string) => void;
   resetDemoData: () => void;
 }
 
@@ -152,6 +157,12 @@ function summarizeAction(action: AiActionPayload): string {
       return `${action.targetClassName || "선택 학생"} 카카오톡 발송 초안 큐 생성`;
     case "request_kakao_dispatch":
       return `카카오톡 실제 일괄 발송 실행 (최종 승인 필요)`;
+    case "add_memo": {
+      const catLabel = action.category === "handoff" ? "인수인계" : action.category === "plan" ? "계획" : "할 일";
+      return `[${catLabel}] 메모 추가: '${action.title}'`;
+    }
+    case "toggle_memo":
+      return `메모 상태 변경${action.titleKeyword ? `: '${action.titleKeyword}'` : ""}`;
   }
 }
 
@@ -466,6 +477,42 @@ function applyActionToState(prev: UnideskState, action: AiActionPayload): Unides
         }),
       };
     }
+    case "add_memo": {
+      const nowIso = new Date().toISOString();
+      const memo: WorkspaceMemo = {
+        id: `memo-${crypto.randomUUID().slice(0, 8)}`,
+        category: action.category || "todo",
+        title: action.title.trim(),
+        content: (action.content || "").trim(),
+        dueDate: action.dueDate || undefined,
+        done: false,
+        pinned: Boolean(action.pinned),
+        authorName: "AI 코파일럿",
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      };
+      return { ...prev, memos: [memo, ...(prev.memos || [])] };
+    }
+    case "toggle_memo": {
+      const nowIso = new Date().toISOString();
+      const kw = (action.titleKeyword || "").trim().toLowerCase();
+      return {
+        ...prev,
+        memos: (prev.memos || []).map(m => {
+          const matched = action.memoId
+            ? m.id === action.memoId
+            : kw
+              ? m.title.toLowerCase().includes(kw) || m.content.toLowerCase().includes(kw)
+              : false;
+          if (!matched) return m;
+          return {
+            ...m,
+            done: typeof action.done === "boolean" ? action.done : !m.done,
+            updatedAt: nowIso,
+          };
+        }),
+      };
+    }
   }
 }
 
@@ -489,6 +536,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         if (parsed && Array.isArray(parsed.classes) && Array.isArray(parsed.templates)) {
           setState({
             ...parsed,
+            memos: Array.isArray(parsed.memos) ? parsed.memos : [],
             settings: {
               ...parsed.settings,
               accentColorId: parsed.settings?.accentColorId ?? DEFAULT_ACCENT_ID,
@@ -649,6 +697,15 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
                 sections: t.dsl.sections?.map(s => ({ id: s.id, title: s.title })),
                 layers: t.dsl.layers?.map(l => ({ id: l.id, content: l.content })),
                 customFields: t.dsl.customFields,
+              })),
+              memos: (snapshot.memos || []).slice(0, 25).map(m => ({
+                id: m.id,
+                category: m.category,
+                title: m.title,
+                content: m.content,
+                dueDate: m.dueDate,
+                done: m.done,
+                pinned: m.pinned,
               })),
               settings: {
                 academyName: snapshot.settings.academyName,
@@ -950,6 +1007,51 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
     setState(prev => ({ ...prev, settings: { ...prev.settings, ...patch } }));
   }, []);
 
+  const addMemoDirect = useCallback(
+    (memo: Omit<WorkspaceMemo, "id" | "createdAt" | "updatedAt">) => {
+      const nowIso = new Date().toISOString();
+      setState(prev => ({
+        ...prev,
+        memos: [
+          {
+            ...memo,
+            id: `memo-${crypto.randomUUID().slice(0, 8)}`,
+            createdAt: nowIso,
+            updatedAt: nowIso,
+          },
+          ...(prev.memos || []),
+        ],
+      }));
+    },
+    []
+  );
+
+  const updateMemoDirect = useCallback(
+    (id: string, patch: Partial<Omit<WorkspaceMemo, "id" | "createdAt">>) => {
+      const nowIso = new Date().toISOString();
+      setState(prev => ({
+        ...prev,
+        memos: (prev.memos || []).map(m => (m.id === id ? { ...m, ...patch, updatedAt: nowIso } : m)),
+      }));
+    },
+    []
+  );
+
+  const toggleMemoDirect = useCallback((id: string) => {
+    const nowIso = new Date().toISOString();
+    setState(prev => ({
+      ...prev,
+      memos: (prev.memos || []).map(m => (m.id === id ? { ...m, done: !m.done, updatedAt: nowIso } : m)),
+    }));
+  }, []);
+
+  const deleteMemoDirect = useCallback((id: string) => {
+    setState(prev => ({
+      ...prev,
+      memos: (prev.memos || []).filter(m => m.id !== id),
+    }));
+  }, []);
+
   const resetDemoData = useCallback(() => {
     const fresh = createInitialSeedState();
     undoSnapshotsRef.current.clear();
@@ -990,6 +1092,10 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         updateKakaoJobDirect,
         dispatchApprovedKakaoJobs,
         updateSettingsDirect,
+        addMemoDirect,
+        updateMemoDirect,
+        toggleMemoDirect,
+        deleteMemoDirect,
         resetDemoData,
       }}
     >

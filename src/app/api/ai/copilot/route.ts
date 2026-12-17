@@ -34,6 +34,15 @@ interface CopilotRequestBody {
       sections?: Array<{ id: string; title: string }>;
       layers?: Array<{ id: string; content: string }>;
     }>;
+    memos?: Array<{
+      id: string;
+      category: "todo" | "handoff" | "plan";
+      title: string;
+      content?: string;
+      dueDate?: string;
+      done: boolean;
+      pinned?: boolean;
+    }>;
     settings?: { academyName?: string; aiPersonaPrompt?: string };
   };
 }
@@ -362,6 +371,54 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
     }
   }
 
+  // 6.5 Memo / Todo / Handoff / Plan reading & creation
+  const memos = body.snapshot?.memos || [];
+  if (/메모|할\s*일|투두|todo|인수인계|계획|일정/i.test(p)) {
+    const isAddMemo = /추가|적어|기록|등록|남겨|저장/.test(p);
+    const isCompleteMemo = /완료|끝났|체크|처리했/.test(p);
+    const isBriefing = /뭐\s*있|알려|요약|브리핑|확인|보여|남았/.test(p);
+
+    if (isAddMemo) {
+      const category = /인수인계/.test(p) ? "handoff" : /계획|예정|다음\s*주|이번\s*달/.test(p) ? "plan" : "todo";
+      const cleanedTitle = p
+        .replace(/(?:오늘\s*)?(?:할\s*일|메모|인수인계|앞으로\s*계획|계획)에?\s*/g, "")
+        .replace(/(?:추가해줘|적어둬|적어줘|기록해줘|등록해줘|남겨줘|저장해줘|추가|등록)\s*$/g, "")
+        .trim();
+      if (cleanedTitle) {
+        actions.push({
+          type: "add_memo",
+          category,
+          title: cleanedTitle.slice(0, 120),
+          pinned: /중요|고정|필수/.test(p),
+        });
+        const label = category === "handoff" ? "인수인계" : category === "plan" ? "계획" : "오늘 할 일";
+        notes.push(`**${label}** 메모에 **"${cleanedTitle}"** 항목을 추가했습니다.`);
+      }
+    } else if (isCompleteMemo && memos.length > 0) {
+      const matched = memos.find(m => !m.done && (p.includes(m.title) || m.title.split(" ").some(w => w.length >= 2 && p.includes(w))));
+      if (matched) {
+        actions.push({ type: "toggle_memo", memoId: matched.id, titleKeyword: matched.title, done: true });
+        notes.push(`메모 **"${matched.title}"**을 완료 처리했습니다.`);
+      }
+    } else if (isBriefing || actions.length === 0) {
+      const openMemos = memos.filter(m => !m.done);
+      if (openMemos.length === 0) {
+        return {
+          reply: "현재 남아 있는 미완료 메모·할 일·인수인계가 없습니다. 새로 추가하려면 *\"인수인계에 고1 보강 일정 적어둬\"*처럼 말씀해 주세요.",
+          actions: [],
+        };
+      }
+      const catKor = (c: string) => (c === "handoff" ? "인수인계" : c === "plan" ? "계획" : "할 일");
+      const summaryLines = openMemos
+        .slice(0, 10)
+        .map(m => `• [${catKor(m.category)}${m.pinned ? " · 중요" : ""}] **${m.title}**${m.dueDate ? ` (~${m.dueDate})` : ""}${m.content ? ` — ${m.content}` : ""}`);
+      return {
+        reply: `현재 미완료 메모 **${openMemos.length}건**을 정리해 드립니다:\n${summaryLines.join("\n")}`,
+        actions: [],
+      };
+    }
+  }
+
   if (actions.length === 0) {
     return {
       reply:
@@ -407,15 +464,19 @@ ${body.snapshot?.settings?.aiPersonaPrompt ? `\n[학원 커스텀 지침] ${body
 9. { "type": "patch_exam_style", "style": { "title"?: "", "columns"?: 2, "headerStyle"?: "suneung|modern|clinic|minimal" } }
 10. { "type": "prepare_kakao_batch", "targetClassName"?: "", "templateId"?: "", "messageTemplate": "안녕하세요 {{student.name}} 학부모님..." }
 11. { "type": "request_kakao_dispatch" }
+12. { "type": "add_memo", "category": "todo|handoff|plan", "title": "메모 제목", "content"?: "상세 내용", "dueDate"?: "YYYY-MM-DD", "pinned"?: false }
+13. { "type": "toggle_memo", "memoId"?: "", "titleKeyword"?: "", "done"?: true }
 
 반드시 {"reply": "...", "actions": [...]} JSON만 출력하세요.
+또한 [현재 학원 메모 · 오늘 할 일 · 인수인계 · 계획]을 항상 인지하여, 선생님이 오늘 할 일·인수인계·계획을 물어보거나 관련 업무를 지시하면 메모 내용을 적극 반영해 답변·실행하세요.
 
 [현재 화면 컨텍스트] ${JSON.stringify(body.uiContext || {})}
+[현재 학원 메모 · 오늘 할 일 · 인수인계 · 계획] ${JSON.stringify((body.snapshot?.memos || []).slice(0, 25)).slice(0, 3000)}
 [현재 반/학생/템플릿 요약] ${JSON.stringify({
     classes: body.snapshot?.classes,
     students: body.snapshot?.students?.slice(0, 30),
     templates: body.snapshot?.templates?.slice(0, 10),
-  }).slice(0, 8000)}`;
+  }).slice(0, 7000)}`;
 
   const attachedTextBlock = body.attachment?.extractedText?.trim()
     ? `\n\n[첨부 문서 내용: ${body.attachment.name}]\n${body.attachment.extractedText.slice(0, 14000)}`

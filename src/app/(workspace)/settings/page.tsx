@@ -113,7 +113,7 @@ export default function SettingsPage() {
       <div className="border-b border-[#E8E8E8] pb-5">
         <div className="flex items-center gap-2 font-mono-tabular text-[11px] text-[#757575]">
           <span className="inline-block h-1.5 w-1.5 bg-accent" />
-          05 — <ScrambleText text="SETTINGS & BRIDGE" />
+          06 — <ScrambleText text="SETTINGS & BRIDGE" />
         </div>
         <h1 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-black">
           학원 설정 · 포인트 색상 · AI 권한 · 카카오톡 브리지

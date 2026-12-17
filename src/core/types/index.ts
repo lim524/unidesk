@@ -271,6 +271,21 @@ export interface KakaoJob {
 
 export type PermissionTier = 1 | 2 | 3;
 
+export type MemoCategory = "todo" | "handoff" | "plan";
+
+export interface WorkspaceMemo {
+  id: string;
+  category: MemoCategory;
+  title: string;
+  content: string;
+  dueDate?: string;
+  done: boolean;
+  pinned: boolean;
+  authorName?: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export type AiActionPayload =
   | { type: "add_class"; name: string; scheduleDays?: number[] }
   | { type: "delete_class"; classId?: string; name: string }
@@ -367,6 +382,20 @@ export type AiActionPayload =
   | {
       type: "request_kakao_dispatch";
       jobIds?: string[];
+    }
+  | {
+      type: "add_memo";
+      category: MemoCategory;
+      title: string;
+      content?: string;
+      dueDate?: string;
+      pinned?: boolean;
+    }
+  | {
+      type: "toggle_memo";
+      memoId?: string;
+      titleKeyword?: string;
+      done?: boolean;
     };
 
 export interface AiActionLogEntry {
@@ -414,6 +443,7 @@ export interface UnideskState {
   problems: MathProblemItem[];
   examPaperStyle: ExamPaperStyle;
   kakaoJobs: KakaoJob[];
+  memos: WorkspaceMemo[];
   actionLogs: AiActionLogEntry[];
   copilotMessages: CopilotMessage[];
   settings: AcademySettings;

@@ -4,7 +4,7 @@ import { useState } from "react";
 import Link from "next/link";
 import dayjs from "dayjs";
 import "dayjs/locale/ko";
-import { ArrowUpRight, Undo2 } from "lucide-react";
+import { ArrowUpRight, Check, Plus, Undo2 } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { todayIso } from "@/core/data/seed-data";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
@@ -12,8 +12,11 @@ import { ScrambleText } from "@/components/motion/MathiPrimitives";
 dayjs.locale("ko");
 
 export default function TodayDeskPage() {
-  const { state, sendCopilotPrompt, copilotBusy, revertAction, setCopilotOpen } = useUnidesk();
+  const { state, sendCopilotPrompt, copilotBusy, revertAction, setCopilotOpen, addMemoDirect, toggleMemoDirect } =
+    useUnidesk();
   const [quickCmd, setQuickCmd] = useState("");
+  const [quickMemoTitle, setQuickMemoTitle] = useState("");
+  const [quickMemoCat, setQuickMemoCat] = useState<"todo" | "handoff" | "plan">("todo");
   const today = todayIso();
   const todayDow = dayjs().day() === 0 ? 7 : dayjs().day();
 
@@ -280,6 +283,92 @@ export default function TodayDeskPage() {
                 );
               })}
             </div>
+          </div>
+
+          {/* Compact Live Memo & Handoff Strip (AI-Synced) */}
+          <div>
+            <div className="flex items-center justify-between border-b border-[#E8E8E8] pb-3">
+              <span className="font-mono-tabular text-[11px] font-semibold text-black">
+                MEMO &amp; HANDOFF · AI SYNCED
+              </span>
+              <Link href="/memo" className="text-[11px] text-[#757575] hover:text-black">
+                전체 메모 →
+              </Link>
+            </div>
+
+            <form
+              onSubmit={e => {
+                e.preventDefault();
+                if (!quickMemoTitle.trim()) return;
+                addMemoDirect({
+                  category: quickMemoCat,
+                  title: quickMemoTitle.trim(),
+                  content: "",
+                  done: false,
+                  pinned: quickMemoCat === "handoff",
+                  authorName: state.settings.directorName,
+                });
+                setQuickMemoTitle("");
+              }}
+              className="mt-3 flex items-center gap-2 border-b border-[#D1D1D1] pb-2 focus-within:border-black"
+            >
+              <select
+                value={quickMemoCat}
+                onChange={e => setQuickMemoCat(e.target.value as "todo" | "handoff" | "plan")}
+                className="bg-transparent font-mono-tabular text-[10px] font-semibold text-black focus:outline-none"
+              >
+                <option value="todo">할 일</option>
+                <option value="handoff">인수인계</option>
+                <option value="plan">계획</option>
+              </select>
+              <input
+                type="text"
+                value={quickMemoTitle}
+                onChange={e => setQuickMemoTitle(e.target.value)}
+                placeholder="할 일 · 인수인계 빠르게 남기기…"
+                className="flex-1 bg-transparent text-xs text-black placeholder:text-[#A9A9A9] focus:outline-none"
+              />
+              <button
+                type="submit"
+                disabled={!quickMemoTitle.trim()}
+                className="inline-flex items-center gap-0.5 font-mono-tabular text-[10px] font-semibold text-black hover:text-accent disabled:opacity-30"
+              >
+                <Plus size={11} /> ADD
+              </button>
+            </form>
+
+            {(state.memos || []).filter(m => !m.done).length === 0 ? (
+              <p className="py-4 text-xs text-[#757575]">
+                남아 있는 할 일·인수인계가 없습니다. 메모를 남기면 AI 코파일럿도 바로 인지합니다.
+              </p>
+            ) : (
+              <div>
+                {(state.memos || [])
+                  .filter(m => !m.done)
+                  .sort((a, b) => Number(b.pinned) - Number(a.pinned))
+                  .slice(0, 5)
+                  .map(m => (
+                    <div
+                      key={m.id}
+                      className="flex items-start justify-between gap-2 border-b border-[#E8E8E8] py-2.5 text-xs"
+                    >
+                      <button
+                        type="button"
+                        onClick={() => toggleMemoDirect(m.id)}
+                        className="flex min-w-0 flex-1 items-start gap-2 text-left"
+                      >
+                        <span className="mt-0.5 inline-flex h-3.5 w-3.5 shrink-0 items-center justify-center border border-[#A9A9A9] hover:border-black">
+                          {m.done && <Check size={9} />}
+                        </span>
+                        <span className="truncate text-black">{m.title}</span>
+                      </button>
+                      <span className="shrink-0 font-mono-tabular text-[9px] text-[#757575]">
+                        {m.category === "handoff" ? "HANDOFF" : m.category === "plan" ? "PLAN" : "TODO"}
+                      </span>
+                    </div>
+                  ))}
+              </div>
+            )}
           </div>
 
           <div>
