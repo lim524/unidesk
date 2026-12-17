@@ -117,7 +117,7 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
     actions.push({
       type: "upsert_daily",
       className: matchedCls?.name,
-      studentName: isAll ? "전체" : matchedStu?.name || students[0]?.name || "김민수",
+      studentName: isAll ? "전체" : matchedStu?.name || students[0]?.name || "",
       attendance,
       homework,
       bookTitle: bookMatch?.[1],

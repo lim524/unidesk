@@ -563,7 +563,7 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
     const { theme, canvas, branding } = dsl;
 
     const ctx = {
-      studentName: student?.name || "김민수",
+      studentName: student?.name || "학생 이름",
       className: classNameLabel,
       periodLabel: dateRangeLabel,
       academyName: academyName || branding.academyName,

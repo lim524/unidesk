@@ -20,7 +20,8 @@ import type {
   UniversalTemplate,
 } from "../types";
 
-const STORAGE_KEY = "unidesk:v2.4:state";
+const LEGACY_STORAGE_KEY = "unidesk:v2.4:state";
+const STORAGE_KEY = "unidesk:v2.5:state";
 
 export interface UiCopilotContext {
   route: string;
@@ -482,6 +483,22 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
               accentColorId: parsed.settings?.accentColorId ?? DEFAULT_ACCENT_ID,
             },
           });
+        }
+      } else {
+        // Migrate saved academy settings from legacy cache without carrying over old demo students
+        const legacyRaw = localStorage.getItem(LEGACY_STORAGE_KEY);
+        if (legacyRaw) {
+          const legacy = JSON.parse(legacyRaw) as Partial<UnideskState>;
+          if (legacy?.settings) {
+            setState(prev => ({
+              ...prev,
+              settings: {
+                ...prev.settings,
+                ...legacy.settings,
+                accentColorId: legacy.settings?.accentColorId ?? DEFAULT_ACCENT_ID,
+              },
+            }));
+          }
         }
       }
     } catch {

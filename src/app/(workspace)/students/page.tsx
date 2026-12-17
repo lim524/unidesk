@@ -286,6 +286,14 @@ export default function UnifiedStudentsPage() {
             </tr>
           </thead>
           <tbody className="divide-y divide-[#E8E8E8]">
+            {filteredStudents.length === 0 && (
+              <tr>
+                <td colSpan={7} className="py-14 text-center text-xs text-[#757575]">
+                  등록된 학생이 없습니다. 상단의 <strong className="text-black">+ 학생</strong> 버튼이나 AI 명령으로
+                  학생을 추가해 주세요.
+                </td>
+              </tr>
+            )}
             {filteredStudents.map((stu, idx) => {
               const rec = recordMap.get(stu.id);
               const att = rec?.attendance || "";
