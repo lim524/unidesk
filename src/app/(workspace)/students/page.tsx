@@ -1,13 +1,12 @@
 "use client";
 
-import React, { useMemo, useState } from "react";
+import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowUpRight, ChevronDown, Upload } from "lucide-react";
+import { ArrowUpRight, ChevronDown } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { todayIso } from "@/core/data/seed-data";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
-import { RosterImportModal } from "@/components/students/RosterImportModal";
 import type { AttendanceStatus, HomeworkStatus } from "@/core/types";
 
 const ATT_CYCLE: AttendanceStatus[] = ["", "출석", "지각", "결석", "조퇴"];
@@ -16,12 +15,14 @@ const HW_CYCLE: HomeworkStatus[] = ["", "O", "△", "X"];
 export default function UnifiedStudentsPage() {
   const {
     state,
+    hydrated,
     upsertDailyDirect,
     addClassDirect,
     addStudentDirect,
     sendCopilotPrompt,
     copilotBusy,
     setCopilotOpen,
+    pushCopilotGuideOnce,
   } = useUnidesk();
 
   const [selectedClassId, setSelectedClassId] = useState<string>("all");
@@ -29,13 +30,23 @@ export default function UnifiedStudentsPage() {
   const [expandedStudentId, setExpandedStudentId] = useState<string | null>(null);
   const [aiLine, setAiLine] = useState("");
   const [showAddModal, setShowAddModal] = useState<"class" | "student" | null>(null);
-  const [showImportModal, setShowImportModal] = useState(false);
-  const [importNotice, setImportNotice] = useState("");
   const [newClassName, setNewClassName] = useState("");
   const [newStuName, setNewStuName] = useState("");
   const [newStuGrade, setNewStuGrade] = useState("고1");
   const [newStuSchool, setNewStuSchool] = useState("");
   const [newStuClassId, setNewStuClassId] = useState(state.classes[0]?.id || "");
+
+  // When there are no classes or no students yet, automatically open AI Copilot with onboarding guidance
+  useEffect(() => {
+    if (!hydrated) return;
+    if (state.classes.length === 0 || state.students.length === 0) {
+      setCopilotOpen(true);
+      pushCopilotGuideOnce(
+        "guide-empty-roster",
+        "아직 등록된 **학생이나 반**이 없습니다! 하나하나 입력하지 마시고, 아래 **클립(📎) 버튼**이나 **이 채팅창에 파일을 바로 끌어다 놓으세요**.\n\n**한 번에 등록 가능한 파일:**\n• **엑셀(`.xlsx`/`.xls`) · CSV** — 반·학생·학교·연락처 자동 인식\n• **한글(`.hwpx`) · 워드(`.docx`)** — 문서 속 명단표 즉시 추출\n• **PDF · 출석부/카톡 사진(`.jpg`/`.png`/`.heic`)** — AI 자동 판독\n• **카톡·메모 붙여넣기** — 예: *\"고1 심화 A반: 홍길동(세화고), 김영희(반포고)\"*"
+      );
+    }
+  }, [hydrated, state.classes.length, state.students.length, setCopilotOpen, pushCopilotGuideOnce]);
 
   const today = todayIso();
 
@@ -118,14 +129,7 @@ export default function UnifiedStudentsPage() {
             학생 · 수업 통합 시트
           </h1>
         </div>
-        <div className="flex flex-wrap items-center gap-3 text-xs">
-          <button
-            type="button"
-            onClick={() => setShowImportModal(true)}
-            className="inline-flex items-center gap-1.5 border border-black bg-white px-3.5 py-2 font-medium text-black transition-colors hover:bg-black hover:text-white"
-          >
-            <Upload size={13} /> 파일 일괄 등록
-          </button>
+        <div className="flex items-center gap-4 text-xs">
           <button
             type="button"
             onClick={() => setShowAddModal(v => (v === "class" ? null : "class"))}
@@ -142,19 +146,6 @@ export default function UnifiedStudentsPage() {
           </button>
         </div>
       </div>
-
-      {importNotice && (
-        <div className="flex items-center justify-between border-l-2 border-accent bg-[#FAFAFA] px-4 py-2.5 text-xs text-black">
-          <span>{importNotice}</span>
-          <button
-            type="button"
-            onClick={() => setImportNotice("")}
-            className="font-mono-tabular text-[10px] text-[#757575] hover:text-black"
-          >
-            닫기
-          </button>
-        </div>
-      )}
 
       {/* Inline Add Drawer */}
       <AnimatePresence>
@@ -312,17 +303,8 @@ export default function UnifiedStudentsPage() {
             {filteredStudents.length === 0 && (
               <tr>
                 <td colSpan={7} className="py-14 text-center text-xs text-[#757575]">
-                  <p>
-                    등록된 학생이 없습니다. 상단의 <strong className="text-black">Student +</strong> 버튼이나
-                    엑셀·PDF·이미지 파일로 한 번에 등록해 보세요.
-                  </p>
-                  <button
-                    type="button"
-                    onClick={() => setShowImportModal(true)}
-                    className="mt-3 inline-flex items-center gap-1.5 bg-black px-4 py-2 text-xs font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
-                  >
-                    <Upload size={13} /> 엑셀 · PDF · 이미지로 일괄 등록
-                  </button>
+                  등록된 학생이 없습니다. 우측 <strong className="text-black">AI 코파일럿</strong>에 엑셀·한글·워드·PDF·사진
+                  파일을 올리거나 직접 등록해 주세요.
                 </td>
               </tr>
             )}
@@ -540,18 +522,6 @@ export default function UnifiedStudentsPage() {
           </tbody>
         </table>
       </div>
-      <RosterImportModal
-        open={showImportModal}
-        onClose={() => setShowImportModal(false)}
-        onImported={({ addedClasses, addedStudents, skippedDuplicates }) => {
-          const parts = [
-            addedClasses > 0 ? `신규 반 ${addedClasses}개 생성` : "",
-            `학생 ${addedStudents}명 등록 완료`,
-            skippedDuplicates > 0 ? `(중복 ${skippedDuplicates}명 제외)` : "",
-          ].filter(Boolean);
-          setImportNotice(parts.join(" · "));
-        }}
-      />
     </div>
   );
 }

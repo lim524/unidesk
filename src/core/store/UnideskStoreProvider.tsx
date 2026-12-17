@@ -38,6 +38,7 @@ interface UnideskContextValue {
   copilotOpen: boolean;
   setCopilotOpen: React.Dispatch<React.SetStateAction<boolean>>;
   copilotBusy: boolean;
+  pushCopilotGuideOnce: (guideId: string, content: string) => void;
   uiContext: UiCopilotContext;
   setUiContext: React.Dispatch<React.SetStateAction<UiCopilotContext>>;
   sendCopilotPrompt: (
@@ -163,6 +164,8 @@ function summarizeAction(action: AiActionPayload): string {
     }
     case "toggle_memo":
       return `메모 상태 변경${action.titleKeyword ? `: '${action.titleKeyword}'` : ""}`;
+    case "bulk_import_roster":
+      return `반·학생 명단 ${action.students.length}명 일괄 등록`;
   }
 }
 
@@ -511,6 +514,51 @@ function applyActionToState(prev: UnideskState, action: AiActionPayload): Unides
             updatedAt: nowIso,
           };
         }),
+      };
+    }
+    case "bulk_import_roster": {
+      const normalizeKey = (s: string) => s.replace(/\s+/g, "").toLowerCase();
+      const nextClasses = [...prev.classes];
+      const classByKey = new Map(nextClasses.map(c => [normalizeKey(c.name), c]));
+      const existingStudentKeys = new Set(
+        prev.students.map(s => `${s.classId}::${normalizeKey(s.name)}`)
+      );
+      const addedStudents: StudentRecord[] = [];
+      for (const raw of action.students || []) {
+        const cleanName = (raw.name || "").trim();
+        if (!cleanName) continue;
+        const cleanClassName = (raw.className || "").trim() || nextClasses[0]?.name || "신규 반";
+        const classKey = normalizeKey(cleanClassName);
+        let cls = classByKey.get(classKey);
+        if (!cls) {
+          cls = {
+            id: `cls-${crypto.randomUUID().slice(0, 8)}`,
+            name: cleanClassName,
+            scheduleDays: [1, 3, 5],
+            notes: "AI 코파일럿 파일 등록",
+          };
+          nextClasses.push(cls);
+          classByKey.set(classKey, cls);
+        }
+        const stuKey = `${cls.id}::${normalizeKey(cleanName)}`;
+        if (existingStudentKeys.has(stuKey)) continue;
+        existingStudentKeys.add(stuKey);
+        addedStudents.push({
+          id: `stu-${crypto.randomUUID().slice(0, 8)}`,
+          classId: cls.id,
+          name: cleanName,
+          grade: (raw.grade || "고1").trim(),
+          schoolName: (raw.schoolName || "").trim(),
+          parentKakaoName: (raw.parentKakaoName || "").trim() || `${cleanName} 어머님`,
+          parentPhone: (raw.parentPhone || "").trim(),
+          tags: [],
+          aiMemo: (raw.aiMemo || "").trim(),
+        });
+      }
+      return {
+        ...prev,
+        classes: nextClasses,
+        students: [...prev.students, ...addedStudents],
       };
     }
   }
@@ -1052,6 +1100,24 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
     }));
   }, []);
 
+  const pushCopilotGuideOnce = useCallback((guideId: string, content: string) => {
+    setState(prev => {
+      if (prev.copilotMessages.some(m => m.id === guideId)) return prev;
+      return {
+        ...prev,
+        copilotMessages: [
+          ...prev.copilotMessages,
+          {
+            id: guideId,
+            role: "assistant",
+            content,
+            createdAt: new Date().toISOString(),
+          },
+        ],
+      };
+    });
+  }, []);
+
   const resetDemoData = useCallback(() => {
     const fresh = createInitialSeedState();
     undoSnapshotsRef.current.clear();
@@ -1071,6 +1137,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         copilotOpen,
         setCopilotOpen,
         copilotBusy,
+        pushCopilotGuideOnce,
         uiContext,
         setUiContext,
         sendCopilotPrompt,

@@ -1,6 +1,7 @@
 import { NextRequest, NextResponse } from "next/server";
 import { callGeminiJson } from "@/core/ai/model-router";
 import { requireApiAccess } from "@/core/server/api-guard";
+import { parsePlainTextLocally } from "@/domains/students/roster-import";
 import type { AiActionPayload } from "@/core/types";
 
 export const maxDuration = 60;
@@ -93,6 +94,34 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
       grade: addStuMatch[2] || "고1",
     });
     notes.push(`**${matchedCls?.name || "고1 심화 A반"}**에 **${addStuMatch[1]}** 학생을 등록했습니다.`);
+  }
+
+  // 2.5 Bulk roster import from attached text/spreadsheet/document or pasted list
+  const rosterSourceText = body.attachment?.extractedText?.trim() || (/\n/.test(p) ? p : "");
+  if (
+    rosterSourceText &&
+    (/등록|추가|명단|학생|불러와|올려|넣어/.test(p) || Boolean(body.attachment?.extractedText))
+  ) {
+    const parsedRoster = parsePlainTextLocally(
+      rosterSourceText,
+      classes[0]?.name || "신규 반",
+      body.attachment?.name || "첨부 명단"
+    );
+    if (parsedRoster.length > 0) {
+      actions.push({
+        type: "bulk_import_roster",
+        students: parsedRoster.map(s => ({
+          className: s.className,
+          name: s.name,
+          grade: s.grade,
+          schoolName: s.schoolName,
+          parentKakaoName: s.parentKakaoName,
+          parentPhone: s.parentPhone,
+          aiMemo: s.aiMemo,
+        })),
+      });
+      notes.push(`첨부된 명단에서 **${parsedRoster.length}명**을 추출해 반·학생 시트에 일괄 등록했습니다.`);
+    }
   }
 
   // 3. Attendance / Homework / Progress / Score batch or single upsert
@@ -466,8 +495,10 @@ ${body.snapshot?.settings?.aiPersonaPrompt ? `\n[학원 커스텀 지침] ${body
 11. { "type": "request_kakao_dispatch" }
 12. { "type": "add_memo", "category": "todo|handoff|plan", "title": "메모 제목", "content"?: "상세 내용", "dueDate"?: "YYYY-MM-DD", "pinned"?: false }
 13. { "type": "toggle_memo", "memoId"?: "", "titleKeyword"?: "", "done"?: true }
+14. { "type": "bulk_import_roster", "students": [{ "className": "반이름", "name": "학생명", "grade"?: "고1", "schoolName"?: "", "parentKakaoName"?: "", "parentPhone"?: "", "aiMemo"?: "" }] }
 
 반드시 {"reply": "...", "actions": [...]} JSON만 출력하세요.
+첨부된 파일(엑셀·CSV·HWPX·DOCX·PDF·이미지·텍스트)이나 텍스트에 여러 학생·반 명단이 들어있으면 14번 bulk_import_roster 액션으로 한 번에 등록하세요.
 또한 [현재 학원 메모 · 오늘 할 일 · 인수인계 · 계획]을 항상 인지하여, 선생님이 오늘 할 일·인수인계·계획을 물어보거나 관련 업무를 지시하면 메모 내용을 적극 반영해 답변·실행하세요.
 
 [현재 화면 컨텍스트] ${JSON.stringify(body.uiContext || {})}

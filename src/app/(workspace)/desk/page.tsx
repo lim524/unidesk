@@ -1,6 +1,6 @@
 "use client";
 
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import dayjs from "dayjs";
 import "dayjs/locale/ko";
@@ -12,11 +12,31 @@ import { ScrambleText } from "@/components/motion/MathiPrimitives";
 dayjs.locale("ko");
 
 export default function TodayDeskPage() {
-  const { state, sendCopilotPrompt, copilotBusy, revertAction, setCopilotOpen, addMemoDirect, toggleMemoDirect } =
-    useUnidesk();
+  const {
+    state,
+    hydrated,
+    sendCopilotPrompt,
+    copilotBusy,
+    revertAction,
+    setCopilotOpen,
+    pushCopilotGuideOnce,
+    addMemoDirect,
+    toggleMemoDirect,
+  } = useUnidesk();
   const [quickCmd, setQuickCmd] = useState("");
   const [quickMemoTitle, setQuickMemoTitle] = useState("");
   const [quickMemoCat, setQuickMemoCat] = useState<"todo" | "handoff" | "plan">("todo");
+
+  useEffect(() => {
+    if (!hydrated) return;
+    if (state.classes.length === 0 || state.students.length === 0) {
+      setCopilotOpen(true);
+      pushCopilotGuideOnce(
+        "guide-empty-roster",
+        "아직 등록된 **학생이나 반**이 없습니다! 하나하나 입력하지 마시고, 아래 **클립(📎) 버튼**이나 **이 채팅창에 파일을 바로 끌어다 놓으세요**.\n\n**한 번에 등록 가능한 파일:**\n• **엑셀(`.xlsx`/`.xls`) · CSV** — 반·학생·학교·연락처 자동 인식\n• **한글(`.hwpx`) · 워드(`.docx`)** — 문서 속 명단표 즉시 추출\n• **PDF · 출석부/카톡 사진(`.jpg`/`.png`/`.heic`)** — AI 자동 판독\n• **카톡·메모 붙여넣기** — 예: *\"고1 심화 A반: 홍길동(세화고), 김영희(반포고)\"*"
+      );
+    }
+  }, [hydrated, state.classes.length, state.students.length, setCopilotOpen, pushCopilotGuideOnce]);
   const today = todayIso();
   const todayDow = dayjs().day() === 0 ? 7 : dayjs().day();
 

@@ -396,6 +396,18 @@ export type AiActionPayload =
       memoId?: string;
       titleKeyword?: string;
       done?: boolean;
+    }
+  | {
+      type: "bulk_import_roster";
+      students: Array<{
+        className: string;
+        name: string;
+        grade?: string;
+        schoolName?: string;
+        parentKakaoName?: string;
+        parentPhone?: string;
+        aiMemo?: string;
+      }>;
     };
 
 export interface AiActionLogEntry {

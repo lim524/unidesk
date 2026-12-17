@@ -2,8 +2,9 @@
 
 import { useEffect, useRef, useState } from "react";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowUpRight, Loader2, Paperclip, Undo2, X } from "lucide-react";
+import { ArrowUpRight, FileSpreadsheet, Loader2, Paperclip, Undo2, X } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
+import { downloadSampleRosterXlsx } from "@/domains/students/roster-import";
 import {
   UNIVERSAL_ACCEPT,
   prepareCopilotAttachment,
@@ -157,6 +158,7 @@ export function GlobalCopilotSidebar() {
   const [attachment, setAttachment] = useState<CopilotAttachmentPayload | null>(null);
   const [parsingFile, setParsingFile] = useState(false);
   const [fileError, setFileError] = useState("");
+  const [dragOver, setDragOver] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
@@ -177,10 +179,7 @@ export function GlobalCopilotSidebar() {
     await sendCopilotPrompt(text, file);
   }
 
-  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
-    const file = e.target.files?.[0];
-    e.target.value = "";
-    if (!file) return;
+  async function attachSingleFile(file: File) {
     setParsingFile(true);
     setFileError("");
     try {
@@ -193,6 +192,13 @@ export function GlobalCopilotSidebar() {
     }
   }
 
+  async function handleFileChange(e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    await attachSingleFile(file);
+  }
+
   return (
     <AnimatePresence>
       {copilotOpen && (
@@ -201,8 +207,34 @@ export function GlobalCopilotSidebar() {
           animate={{ width: 356, opacity: 1 }}
           exit={{ width: 0, opacity: 0 }}
           transition={{ duration: 0.4, ease: [0.19, 1, 0.22, 1] }}
-          className="no-print mathi-glass flex h-full shrink-0 flex-col overflow-hidden border-l border-[#E8E8E8]"
+          onDragOver={e => {
+            e.preventDefault();
+            setDragOver(true);
+          }}
+          onDragLeave={e => {
+            if (e.currentTarget === e.target) setDragOver(false);
+          }}
+          onDrop={e => {
+            e.preventDefault();
+            setDragOver(false);
+            const dropped = e.dataTransfer.files?.[0];
+            if (dropped && !parsingFile && !copilotBusy) {
+              void attachSingleFile(dropped);
+            }
+          }}
+          className={`no-print mathi-glass relative flex h-full shrink-0 flex-col overflow-hidden border-l transition-colors ${
+            dragOver ? "border-accent bg-[#FAFAFA]" : "border-[#E8E8E8]"
+          }`}
         >
+          {dragOver && (
+            <div className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-1.5 border-2 border-dashed border-accent bg-white/90 text-center">
+              <Paperclip size={18} className="text-accent" />
+              <div className="text-xs font-semibold text-black">여기에 파일을 놓아 첨부하세요</div>
+              <div className="font-mono-tabular text-[10px] text-[#757575]">
+                XLSX · CSV · HWPX · DOCX · PDF · IMAGE · TXT
+              </div>
+            </div>
+          )}
           {/* Minimal Editorial Header */}
           <div className="flex items-center justify-between border-b border-[#E8E8E8] px-4 py-3">
             <div>
@@ -277,8 +309,17 @@ export function GlobalCopilotSidebar() {
 
           {/* Inline Typographic Quick Prompts */}
           <div className="border-t border-[#E8E8E8] bg-[#FAFAFA] px-4 py-2.5">
-            <div className="mb-1.5 font-mono-tabular text-[9px] tracking-[0.08em] text-[#A9A9A9] uppercase">
-              QUICK COMMANDS
+            <div className="mb-1.5 flex items-center justify-between font-mono-tabular text-[9px] tracking-[0.08em] text-[#A9A9A9] uppercase">
+              <span>QUICK COMMANDS</span>
+              {state.students.length === 0 && (
+                <button
+                  type="button"
+                  onClick={downloadSampleRosterXlsx}
+                  className="inline-flex items-center gap-1 font-medium text-accent normal-case hover:underline"
+                >
+                  <FileSpreadsheet size={10} /> 샘플 엑셀(.xlsx)
+                </button>
+              )}
             </div>
             <div className="space-y-1">
               {quickPrompts.map(q => (
