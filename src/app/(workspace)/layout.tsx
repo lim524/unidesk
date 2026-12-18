@@ -17,8 +17,9 @@ const NAV_ITEMS = [
   { href: "/studio", no: "03", label: "Studio", kor: "AI 템플릿" },
   { href: "/problems", no: "04", label: "Problems", kor: "문제 · 시험지" },
   { href: "/analytics", no: "05", label: "Analytics", kor: "데이터 분석" },
-  { href: "/memo", no: "06", label: "Memo", kor: "메모 · 인수인계" },
-  { href: "/settings", no: "07", label: "Settings", kor: "설정" },
+  { href: "/chat", no: "06", label: "Chat", kor: "AI 채팅" },
+  { href: "/memo", no: "07", label: "Memo", kor: "메모 · 인수인계" },
+  { href: "/settings", no: "08", label: "Settings", kor: "설정" },
 ];
 
 function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
@@ -33,6 +34,7 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
   const pendingApprovals = state.actionLogs.filter(a => a.status === "pending_approval").length;
   const draftKakao = state.kakaoJobs.filter(j => j.status === "draft" || j.status === "approved").length;
   const openMemos = (state.memos || []).filter(m => !m.done).length;
+  const isFullChatPage = pathname === "/chat" || pathname.startsWith("/chat/");
 
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-white text-black print:block print:h-auto print:w-auto print:overflow-visible">
@@ -101,7 +103,7 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
             </span>
           </div>
 
-          {pendingApprovals > 0 && (
+          {pendingApprovals > 0 && !isFullChatPage && (
             <button
               type="button"
               onClick={() => setCopilotOpen(true)}
@@ -113,35 +115,45 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
 
           <UserProfileMenu localFallbackName={state.settings.directorName} />
 
-          <button
-            type="button"
-            onClick={() => setCopilotOpen(v => !v)}
-            className={`font-mono-tabular px-2.5 py-1 text-[11px] font-medium tracking-[0.04em] transition-colors ${
-              copilotOpen
-                ? "bg-accent text-accent-fg"
-                : "border border-black bg-white text-black hover:bg-black hover:text-white"
-            }`}
-          >
-            AI COPILOT {copilotOpen ? "−" : "+"}
-          </button>
+          {!isFullChatPage && (
+            <button
+              type="button"
+              onClick={() => setCopilotOpen(v => !v)}
+              className={`font-mono-tabular px-2.5 py-1 text-[11px] font-medium tracking-[0.04em] transition-colors ${
+                copilotOpen
+                  ? "bg-accent text-accent-fg"
+                  : "border border-black bg-white text-black hover:bg-black hover:text-white"
+              }`}
+            >
+              AI COPILOT {copilotOpen ? "−" : "+"}
+            </button>
+          )}
         </div>
       </header>
 
       {/* Main Workspace + Right Editorial AI Copilot Rail */}
       <div className="flex min-h-0 flex-1 overflow-hidden print:block print:overflow-visible">
-        <main className="relative flex-1 overflow-y-auto bg-white print:overflow-visible">
-          <motion.div
-            key={pathname}
-            initial={{ opacity: 0, y: 6 }}
-            animate={{ opacity: 1, y: 0 }}
-            transition={{ duration: 0.35, ease: [0.19, 1, 0.22, 1] }}
-            className="mx-auto max-w-[1220px] px-5 py-7 sm:px-8 print:max-w-none print:p-0"
-          >
-            {children}
-          </motion.div>
+        <main
+          className={`relative flex-1 bg-white print:overflow-visible ${
+            isFullChatPage ? "overflow-hidden" : "overflow-y-auto"
+          }`}
+        >
+          {isFullChatPage ? (
+            children
+          ) : (
+            <motion.div
+              key={pathname}
+              initial={{ opacity: 0, y: 6 }}
+              animate={{ opacity: 1, y: 0 }}
+              transition={{ duration: 0.35, ease: [0.19, 1, 0.22, 1] }}
+              className="mx-auto max-w-[1220px] px-5 py-7 sm:px-8 print:max-w-none print:p-0"
+            >
+              {children}
+            </motion.div>
+          )}
         </main>
 
-        <GlobalCopilotSidebar />
+        {!isFullChatPage && <GlobalCopilotSidebar />}
       </div>
     </div>
   );

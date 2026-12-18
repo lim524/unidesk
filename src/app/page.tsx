@@ -142,6 +142,7 @@ export default function LandingPage() {
             <RollLink href="/studio" label="Studio" />
             <RollLink href="/problems" label="Problems" />
             <RollLink href="/analytics" label="Analytics" />
+            <RollLink href="/chat" label="Chat" />
             <RollLink href="/settings" label="Settings" className="hidden md:inline-block" />
             <span className="hidden h-3 w-px bg-[#E8E8E8] sm:inline-block" />
             <UserProfileMenu showWorkspaceLink />

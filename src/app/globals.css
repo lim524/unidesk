@@ -109,7 +109,7 @@ body {
   animation: mathi-blink 1.2s steps(1) infinite;
 }
 
-/* Subtle custom scrollbars — Mathi */
+/* Subtle custom scrollbars — Mathi UI */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;

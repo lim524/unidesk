@@ -1,21 +1,14 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
 import {
   ArrowUpRight,
-  Check,
   CheckCheck,
   FileSpreadsheet,
-  History,
   Loader2,
   Paperclip,
-  Pencil,
-  Pin,
-  Plus,
-  Search,
-  Trash2,
-  Undo2,
   X,
 } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
@@ -26,12 +19,10 @@ import {
   type CopilotAttachmentPayload,
 } from "@/domains/files/universal-file-parser";
 import {
-  formatThreadTimestamp,
-  groupThreadsByDate,
-} from "@/domains/copilot/chat-history";
-import type { AiActionLogEntry } from "@/core/types";
-
-const MATHI_EASE: [number, number, number, number] = [0.19, 1, 0.22, 1];
+  COPILOT_EASE,
+  FormattedMessageText,
+  MessageActionCardsGroup,
+} from "@/components/copilot/CopilotMessageParts";
 
 const QUICK_PROMPTS_BY_ROUTE: Record<string, string[]> = {
   "/desk": [
@@ -67,117 +58,6 @@ const QUICK_PROMPTS_BY_ROUTE: Record<string, string[]> = {
   ],
 };
 
-function FormattedMessageText({ text }: { text: string }) {
-  const parts = text.split(/(\*\*[^*]+\*\*|\*[^*]+\*)/g);
-  return (
-    <div>
-      {parts.map((part, i) => {
-        if (part.startsWith("**") && part.endsWith("**")) {
-          return (
-            <strong key={i} className="font-semibold text-black">
-              {part.slice(2, -2)}
-            </strong>
-          );
-        }
-        if (part.startsWith("*") && part.endsWith("*")) {
-          return (
-            <em key={i} className="italic opacity-85">
-              {part.slice(1, -1)}
-            </em>
-          );
-        }
-        return <span key={i}>{part}</span>;
-      })}
-    </div>
-  );
-}
-
-function ActionCard({ log }: { log: AiActionLogEntry }) {
-  const { commitPendingAction, rejectPendingAction, revertAction } = useUnidesk();
-
-  const tierLabel =
-    log.tier === 3
-      ? "TIER 03 · FINAL GATE"
-      : log.tier === 2
-        ? "TIER 02 · BATCH DIFF"
-        : "TIER 01 · AUTO + UNDO";
-
-  return (
-    <motion.div
-      initial={{ opacity: 0, y: 6 }}
-      animate={{ opacity: 1, y: 0 }}
-      transition={{ duration: 0.3, ease: MATHI_EASE }}
-      className={`mt-2 border bg-white p-3 text-xs ${
-        log.tier === 3
-          ? "border-accent"
-          : log.tier === 2
-            ? "border-black"
-            : "border-[#E8E8E8]"
-      }`}
-    >
-      <div className="flex items-center justify-between gap-2 font-mono-tabular text-[10px]">
-        <span className={log.tier === 3 ? "font-semibold text-accent" : "font-semibold text-black"}>
-          {tierLabel}
-        </span>
-        <span
-          className={
-            log.status === "applied"
-              ? "text-black"
-              : log.status === "reverted" || log.status === "rejected"
-                ? "text-[#A9A9A9]"
-                : "font-semibold text-accent"
-          }
-        >
-          {log.status === "applied"
-            ? "● APPLIED"
-            : log.status === "reverted"
-              ? "REVERTED"
-              : log.status === "rejected"
-                ? "CANCELED"
-                : "PENDING"}
-        </span>
-      </div>
-
-      <p className="mt-1.5 text-[12px] leading-relaxed text-[#161715]">{log.summary}</p>
-
-      {log.status === "pending_approval" && (
-        <div className="mt-3 flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => commitPendingAction(log.id)}
-            className={`flex-1 py-1.5 text-[11px] font-medium transition-colors ${
-              log.tier === 3
-                ? "bg-accent text-accent-fg hover:bg-black hover:text-white"
-                : "bg-black text-white hover:bg-accent-hover hover:text-accent-hover-fg"
-            }`}
-          >
-            {log.action.type === "request_kakao_dispatch" ? "발송 확정" : "적용 승인"}
-          </button>
-          <button
-            type="button"
-            onClick={() => rejectPendingAction(log.id)}
-            className="border border-[#E8E8E8] bg-white px-3 py-1.5 text-[11px] text-[#757575] transition-colors hover:border-black hover:text-black"
-          >
-            취소
-          </button>
-        </div>
-      )}
-
-      {log.status === "applied" && log.action.type !== "request_kakao_dispatch" && (
-        <div className="mt-2.5 flex justify-end border-t border-[#F0F0F0] pt-2">
-          <button
-            type="button"
-            onClick={() => revertAction(log.id)}
-            className="inline-flex items-center gap-1 font-mono-tabular text-[10px] text-[#757575] transition-colors hover:text-accent"
-          >
-            <Undo2 size={11} /> UNDO / 되돌리기
-          </button>
-        </div>
-      )}
-    </motion.div>
-  );
-}
-
 export function GlobalCopilotSidebar() {
   const {
     state,
@@ -186,18 +66,7 @@ export function GlobalCopilotSidebar() {
     copilotBusy,
     uiContext,
     sendCopilotPrompt,
-    chatThreads,
-    activeThreadId,
     activeThreadMessages,
-    chatCloudStatus,
-    chatLoadingThread,
-    chatLimits,
-    createNewChatThread,
-    selectChatThread,
-    renameChatThread,
-    togglePinChatThread,
-    deleteChatThread,
-    pruneOldChatThreads,
     commitAllPendingActions,
     rejectAllPendingActions,
   } = useUnidesk();
@@ -207,42 +76,12 @@ export function GlobalCopilotSidebar() {
   const [parsingFile, setParsingFile] = useState(false);
   const [fileError, setFileError] = useState("");
   const [dragOver, setDragOver] = useState(false);
-
-  // ChatGPT-style History Drawer states
-  const [historyOpen, setHistoryOpen] = useState(false);
-  const [historySearch, setHistorySearch] = useState("");
-  const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
-  const [editingTitle, setEditingTitle] = useState("");
-  const [pruneNotice, setPruneNotice] = useState("");
-
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
-    if (!historyOpen) {
-      endRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [activeThreadMessages.length, copilotBusy, activeThreadId, historyOpen]);
-
-  const activeThread = useMemo(
-    () => chatThreads.find(t => t.id === activeThreadId) ?? chatThreads[0],
-    [chatThreads, activeThreadId]
-  );
-
-  const groupedThreads = useMemo(
-    () => groupThreadsByDate(chatThreads, historySearch),
-    [chatThreads, historySearch]
-  );
-
-  const pinnedCount = useMemo(
-    () => chatThreads.filter(t => t.pinned).length,
-    [chatThreads]
-  );
-
-  const quotaPct = Math.min(
-    100,
-    Math.round((chatThreads.length / Math.max(1, chatLimits.maxThreads)) * 100)
-  );
+    endRef.current?.scrollIntoView({ behavior: "smooth" });
+  }, [activeThreadMessages.length, copilotBusy]);
 
   const pendingApprovals = useMemo(
     () => state.actionLogs.filter(l => l.status === "pending_approval"),
@@ -259,7 +98,6 @@ export function GlobalCopilotSidebar() {
     setInput("");
     setAttachment(null);
     setFileError("");
-    setHistoryOpen(false);
     await sendCopilotPrompt(text, file);
   }
 
@@ -283,36 +121,6 @@ export function GlobalCopilotSidebar() {
     await attachSingleFile(file);
   }
 
-  function handleStartNewChat() {
-    createNewChatThread();
-    setHistoryOpen(false);
-    setEditingThreadId(null);
-  }
-
-  async function handleSelectThread(threadId: string) {
-    if (editingThreadId) return;
-    await selectChatThread(threadId);
-    setHistoryOpen(false);
-  }
-
-  function handleCommitRename(threadId: string) {
-    if (editingTitle.trim()) {
-      renameChatThread(threadId, editingTitle);
-    }
-    setEditingThreadId(null);
-    setEditingTitle("");
-  }
-
-  function handlePruneOld() {
-    const removed = pruneOldChatThreads(20);
-    setPruneNotice(
-      removed > 0
-        ? `오래된 미고정 대화 ${removed}개를 정리했습니다.`
-        : "정리할 오래된 대화가 없습니다 (최근 20개 및 고정 대화 유지)."
-    );
-    window.setTimeout(() => setPruneNotice(""), 3200);
-  }
-
   return (
     <AnimatePresence>
       {copilotOpen && (
@@ -320,7 +128,7 @@ export function GlobalCopilotSidebar() {
           initial={{ width: 0, opacity: 0 }}
           animate={{ width: 356, opacity: 1 }}
           exit={{ width: 0, opacity: 0 }}
-          transition={{ duration: 0.4, ease: MATHI_EASE }}
+          transition={{ duration: 0.4, ease: COPILOT_EASE }}
           onDragOver={e => {
             e.preventDefault();
             setDragOver(true);
@@ -350,9 +158,9 @@ export function GlobalCopilotSidebar() {
             </div>
           )}
 
-          {/* Minimal Editorial Header with History Drawer & New Chat Controls */}
+          {/* Clean Minimal Editorial Header */}
           <div className="flex items-center justify-between gap-2 border-b border-[#E8E8E8] px-4 py-3">
-            <div className="min-w-0 flex-1">
+            <div className="min-w-0">
               <div className="flex items-center gap-2">
                 <span className="inline-block h-1.5 w-1.5 shrink-0 bg-accent" />
                 <span className="font-mono-tabular text-[11px] font-semibold tracking-[0.06em] text-black uppercase">
@@ -364,39 +172,19 @@ export function GlobalCopilotSidebar() {
                   </span>
                 )}
               </div>
-              <p
-                className="mt-0.5 truncate text-[11px] text-[#757575]"
-                title={activeThread?.title || "새 대화"}
-              >
-                {activeThread?.title || "새 대화"}
+              <p className="mt-0.5 font-mono-tabular text-[10px] text-[#757575]">
+                WORKSPACE CO-PILOT · FULL EDIT ACCESS
               </p>
             </div>
 
-            <div className="flex shrink-0 items-center gap-1">
-              <button
-                type="button"
-                onClick={() => setHistoryOpen(v => !v)}
-                className={`inline-flex items-center gap-1 border px-2 py-1 font-mono-tabular text-[10px] transition-colors ${
-                  historyOpen
-                    ? "border-black bg-black text-white"
-                    : "border-[#E8E8E8] bg-white text-[#555555] hover:border-black hover:text-black"
-                }`}
-                title="날짜별 대화 기록"
+            <div className="flex shrink-0 items-center gap-1.5">
+              <Link
+                href="/chat"
+                className="inline-flex items-center gap-1 border border-[#E8E8E8] bg-white px-2 py-1 font-mono-tabular text-[10px] text-[#555555] transition-colors hover:border-black hover:text-black"
+                title="전용 Chat 화면에서 전체 기록 보기"
               >
-                <History size={11} />
-                <span>{chatThreads.length}</span>
-              </button>
-
-              <button
-                type="button"
-                onClick={handleStartNewChat}
-                className="inline-flex items-center justify-center border border-[#E8E8E8] bg-white p-1 text-[#555555] transition-colors hover:border-black hover:text-black"
-                title="새 대화 시작"
-                aria-label="새 대화 시작"
-              >
-                <Plus size={13} />
-              </button>
-
+                CHAT <ArrowUpRight size={10} />
+              </Link>
               <button
                 type="button"
                 onClick={() => setCopilotOpen(false)}
@@ -410,12 +198,12 @@ export function GlobalCopilotSidebar() {
 
           {/* Sticky Batch Approval Bar when multiple actions await approval */}
           <AnimatePresence>
-            {pendingApprovals.length >= 2 && !historyOpen && (
+            {pendingApprovals.length >= 2 && (
               <motion.div
                 initial={{ opacity: 0, height: 0 }}
                 animate={{ opacity: 1, height: "auto" }}
                 exit={{ opacity: 0, height: 0 }}
-                transition={{ duration: 0.25, ease: MATHI_EASE }}
+                transition={{ duration: 0.25, ease: COPILOT_EASE }}
                 className="overflow-hidden border-b border-black bg-[#FAFAFA]"
               >
                 <div className="flex items-center justify-between gap-2 px-4 py-2.5">
@@ -449,322 +237,45 @@ export function GlobalCopilotSidebar() {
             )}
           </AnimatePresence>
 
-          {/* Main Body Container (Messages + Sliding ChatGPT-style History Drawer) */}
-          <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
-            {/* Messages */}
-            <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
-              {chatLoadingThread ? (
-                <div className="flex h-32 items-center justify-center gap-2 font-mono-tabular text-[11px] text-[#757575]">
-                  <Loader2 size={13} className="animate-spin text-accent" /> 대화 불러오는 중…
-                </div>
-              ) : (
-                activeThreadMessages.map(msg => (
-                  <motion.div
-                    key={msg.id}
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    transition={{ duration: 0.25, ease: MATHI_EASE }}
-                    className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}
-                  >
-                    <div
-                      className={`max-w-[94%] text-[12.5px] leading-[1.65] whitespace-pre-wrap ${
-                        msg.role === "user"
-                          ? "bg-[#161715] px-3.5 py-2.5 text-white"
-                          : "border-l-2 border-accent bg-[#F8F8F8] px-3.5 py-2.5 text-[#161715]"
-                      }`}
-                    >
-                      {msg.attachments?.length ? (
-                        <div className="mb-1.5 font-mono-tabular text-[10px] opacity-80">
-                          [FILE] {msg.attachments[0].name}
-                        </div>
-                      ) : null}
-                      {msg.role === "user" ? (
-                        <div>{msg.content}</div>
-                      ) : (
-                        <FormattedMessageText text={msg.content} />
-                      )}
-                    </div>
-
-                    {(() => {
-                      const msgPendingIds = (msg.actionLogs || [])
-                        .filter(l => l.status === "pending_approval")
-                        .map(l => l.id);
-                      return (
-                        <>
-                          {msgPendingIds.length >= 2 && (
-                            <div className="mt-2 flex w-[94%] items-center justify-between gap-2 border border-black bg-[#FAFAFA] px-3 py-2">
-                              <span className="font-mono-tabular text-[10px] font-semibold text-black">
-                                대기 {msgPendingIds.length}건
-                              </span>
-                              <div className="flex items-center gap-1.5">
-                                <button
-                                  type="button"
-                                  onClick={() => commitAllPendingActions(msgPendingIds)}
-                                  className="inline-flex items-center gap-1 bg-black px-2.5 py-1 text-[10px] font-semibold text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
-                                >
-                                  <CheckCheck size={11} /> 한 번에 승인
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => rejectAllPendingActions(msgPendingIds)}
-                                  className="border border-[#D4D4D4] bg-white px-2 py-1 text-[10px] text-[#666666] hover:border-black hover:text-black"
-                                >
-                                  모두 취소
-                                </button>
-                              </div>
-                            </div>
-                          )}
-                          {msg.actionLogs?.map(log => (
-                            <div key={log.id} className="w-[94%]">
-                              <ActionCard log={log} />
-                            </div>
-                          ))}
-                        </>
-                      );
-                    })()}
-                  </motion.div>
-                ))
-              )}
-
-              {copilotBusy && (
-                <div className="inline-flex items-center gap-2 border-l-2 border-accent bg-[#F8F8F8] px-3 py-2 font-mono-tabular text-[11px] text-accent">
-                  <Loader2 size={12} className="animate-spin" /> EXECUTING TOOL CALL…
-                </div>
-              )}
-              <div ref={endRef} />
-            </div>
-
-            {/* ChatGPT-Style Date-Grouped History Drawer Overlay */}
-            <AnimatePresence>
-              {historyOpen && (
-                <motion.div
-                  initial={{ opacity: 0, x: 24 }}
-                  animate={{ opacity: 1, x: 0 }}
-                  exit={{ opacity: 0, x: 24 }}
-                  transition={{ duration: 0.28, ease: MATHI_EASE }}
-                  className="absolute inset-0 z-20 flex flex-col bg-white"
+          {/* Messages */}
+          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+            {activeThreadMessages.map(msg => (
+              <motion.div
+                key={msg.id}
+                initial={{ opacity: 0, y: 6 }}
+                animate={{ opacity: 1, y: 0 }}
+                transition={{ duration: 0.25, ease: COPILOT_EASE }}
+                className={`flex flex-col ${msg.role === "user" ? "items-end" : "items-start"}`}
+              >
+                <div
+                  className={`max-w-[94%] text-[12.5px] leading-[1.65] whitespace-pre-wrap ${
+                    msg.role === "user"
+                      ? "bg-[#161715] px-3.5 py-2.5 text-white"
+                      : "border-l-2 border-accent bg-[#F8F8F8] px-3.5 py-2.5 text-[#161715]"
+                  }`}
                 >
-                  {/* Drawer Toolbar: New Chat + Search */}
-                  <div className="space-y-2.5 border-b border-[#E8E8E8] p-3.5">
-                    <div className="flex items-center gap-2">
-                      <button
-                        type="button"
-                        onClick={handleStartNewChat}
-                        className="inline-flex flex-1 items-center justify-center gap-1.5 bg-black py-2 text-xs font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
-                      >
-                        <Plus size={13} /> 새 대화 시작
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => setHistoryOpen(false)}
-                        className="border border-[#E8E8E8] px-2.5 py-2 text-[11px] text-[#757575] transition-colors hover:border-black hover:text-black"
-                      >
-                        닫기
-                      </button>
+                  {msg.attachments?.length ? (
+                    <div className="mb-1.5 font-mono-tabular text-[10px] opacity-80">
+                      [FILE] {msg.attachments[0].name}
                     </div>
+                  ) : null}
+                  {msg.role === "user" ? (
+                    <div>{msg.content}</div>
+                  ) : (
+                    <FormattedMessageText text={msg.content} />
+                  )}
+                </div>
 
-                    <div className="flex items-center gap-2 border-b border-[#E0E0E0] pb-1.5">
-                      <Search size={12} className="shrink-0 text-[#A9A9A9]" />
-                      <input
-                        type="text"
-                        value={historySearch}
-                        onChange={e => setHistorySearch(e.target.value)}
-                        placeholder="대화 제목 검색…"
-                        className="min-w-0 flex-1 bg-transparent text-xs text-black placeholder:text-[#A9A9A9] focus:outline-none"
-                      />
-                      {historySearch && (
-                        <button
-                          type="button"
-                          onClick={() => setHistorySearch("")}
-                          className="text-[#A9A9A9] hover:text-black"
-                        >
-                          <X size={11} />
-                        </button>
-                      )}
-                    </div>
-                  </div>
+                <MessageActionCardsGroup msg={msg} />
+              </motion.div>
+            ))}
 
-                  {/* Date-Grouped Thread List */}
-                  <div className="flex-1 space-y-5 overflow-y-auto px-3.5 py-3.5">
-                    {groupedThreads.length === 0 ? (
-                      <div className="py-12 text-center text-xs text-[#8C8C8C]">
-                        검색 결과가 없습니다.
-                      </div>
-                    ) : (
-                      groupedThreads.map(group => (
-                        <div key={group.key} className="space-y-1">
-                          <div className="flex items-center justify-between px-1 pb-1 font-mono-tabular text-[10px] font-semibold text-[#A9A9A9]">
-                            <span>{group.label}</span>
-                            <span>{group.threads.length}</span>
-                          </div>
-
-                          <div className="space-y-0.5">
-                            {group.threads.map(thread => {
-                              const isActive = thread.id === activeThreadId;
-                              const isEditing = editingThreadId === thread.id;
-
-                              return (
-                                <div
-                                  key={thread.id}
-                                  className={`group flex items-center justify-between gap-2 border-l-2 px-2.5 py-2 transition-colors ${
-                                    isActive
-                                      ? "border-accent bg-[#F5F5F5]"
-                                      : "border-transparent hover:bg-[#FAFAFA]"
-                                  }`}
-                                >
-                                  {isEditing ? (
-                                    <form
-                                      onSubmit={e => {
-                                        e.preventDefault();
-                                        handleCommitRename(thread.id);
-                                      }}
-                                      className="flex min-w-0 flex-1 items-center gap-1.5"
-                                    >
-                                      <input
-                                        type="text"
-                                        autoFocus
-                                        value={editingTitle}
-                                        onChange={e => setEditingTitle(e.target.value)}
-                                        onKeyDown={e => {
-                                          if (e.key === "Escape") {
-                                            setEditingThreadId(null);
-                                          }
-                                        }}
-                                        className="min-w-0 flex-1 border-b border-black bg-transparent py-0.5 text-xs text-black focus:outline-none"
-                                      />
-                                      <button
-                                        type="submit"
-                                        className="p-0.5 text-black hover:text-accent"
-                                        title="저장"
-                                      >
-                                        <Check size={12} />
-                                      </button>
-                                    </form>
-                                  ) : (
-                                    <button
-                                      type="button"
-                                      onClick={() => void handleSelectThread(thread.id)}
-                                      className="min-w-0 flex-1 text-left"
-                                    >
-                                      <div className="flex items-center gap-1.5">
-                                        {thread.pinned && (
-                                          <Pin size={10} className="shrink-0 text-accent" />
-                                        )}
-                                        <span
-                                          className={`truncate text-xs ${
-                                            isActive
-                                              ? "font-semibold text-black"
-                                              : "font-medium text-[#222222]"
-                                          }`}
-                                          title={thread.title}
-                                        >
-                                          {thread.title}
-                                        </span>
-                                      </div>
-                                      <div className="mt-0.5 flex items-center gap-2 font-mono-tabular text-[10px] text-[#A9A9A9]">
-                                        <span>{formatThreadTimestamp(thread.lastMessageAt)}</span>
-                                        <span>· {thread.messageCount}개 메시지</span>
-                                      </div>
-                                    </button>
-                                  )}
-
-                                  {!isEditing && (
-                                    <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
-                                      <button
-                                        type="button"
-                                        onClick={e => {
-                                          e.stopPropagation();
-                                          togglePinChatThread(thread.id);
-                                        }}
-                                        title={thread.pinned ? "고정 해제" : "상단 고정 (자동 삭제 제외)"}
-                                        className={`p-1 transition-colors ${
-                                          thread.pinned
-                                            ? "text-accent"
-                                            : "text-[#8C8C8C] hover:text-black"
-                                        }`}
-                                      >
-                                        <Pin size={11} />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={e => {
-                                          e.stopPropagation();
-                                          setEditingThreadId(thread.id);
-                                          setEditingTitle(thread.title);
-                                        }}
-                                        title="이름 변경"
-                                        className="p-1 text-[#8C8C8C] transition-colors hover:text-black"
-                                      >
-                                        <Pencil size={11} />
-                                      </button>
-                                      <button
-                                        type="button"
-                                        onClick={e => {
-                                          e.stopPropagation();
-                                          deleteChatThread(thread.id);
-                                        }}
-                                        title="대화 삭제"
-                                        className="p-1 text-[#8C8C8C] transition-colors hover:text-[#DC2626]"
-                                      >
-                                        <Trash2 size={11} />
-                                      </button>
-                                    </div>
-                                  )}
-                                </div>
-                              );
-                            })}
-                          </div>
-                        </div>
-                      ))
-                    )}
-                  </div>
-
-                  {/* Storage Quota Footer (Max 50 Threads) */}
-                  <div className="space-y-2 border-t border-[#E8E8E8] bg-[#FAFAFA] px-4 py-3">
-                    <div className="flex items-center justify-between font-mono-tabular text-[10px]">
-                      <span className="font-semibold text-black">
-                        저장 공간 {chatThreads.length} / {chatLimits.maxThreads} 대화
-                      </span>
-                      <span className="text-[#8C8C8C]">
-                        고정 {pinnedCount} · {chatCloudStatus === "cloud" ? "클라우드" : "로컬"}
-                      </span>
-                    </div>
-
-                    <div className="h-1.5 w-full overflow-hidden bg-[#E8E8E8]">
-                      <motion.div
-                        className="h-full"
-                        initial={{ width: 0 }}
-                        animate={{ width: `${quotaPct}%` }}
-                        transition={{ duration: 0.45, ease: MATHI_EASE }}
-                        style={{
-                          backgroundColor:
-                            quotaPct >= 95
-                              ? "#DC2626"
-                              : quotaPct >= 80
-                                ? "#D97706"
-                                : "#111111",
-                        }}
-                      />
-                    </div>
-
-                    <div className="flex items-center justify-between gap-2 text-[10px] text-[#757575]">
-                      <span className="truncate">
-                        {pruneNotice || "50개 초과 시 미고정 오래된 대화 자동 정리"}
-                      </span>
-                      {chatThreads.length > 1 && (
-                        <button
-                          type="button"
-                          onClick={handlePruneOld}
-                          className="shrink-0 whitespace-nowrap font-medium text-black underline underline-offset-2 hover:text-accent"
-                        >
-                          오래된 대화 정리
-                        </button>
-                      )}
-                    </div>
-                  </div>
-                </motion.div>
-              )}
-            </AnimatePresence>
+            {copilotBusy && (
+              <div className="inline-flex items-center gap-2 border-l-2 border-accent bg-[#F8F8F8] px-3 py-2 font-mono-tabular text-[11px] text-accent">
+                <Loader2 size={12} className="animate-spin" /> EXECUTING TOOL CALL…
+              </div>
+            )}
+            <div ref={endRef} />
           </div>
 
           {/* Inline Typographic Quick Prompts */}
@@ -787,10 +298,7 @@ export function GlobalCopilotSidebar() {
                   key={q}
                   type="button"
                   disabled={copilotBusy}
-                  onClick={() => {
-                    setHistoryOpen(false);
-                    void sendCopilotPrompt(q);
-                  }}
+                  onClick={() => void sendCopilotPrompt(q)}
                   className="flex w-full items-center justify-between text-left text-[11px] text-[#757575] transition-colors hover:text-accent"
                 >
                   <span className="truncate pr-2">→ {q}</span>
