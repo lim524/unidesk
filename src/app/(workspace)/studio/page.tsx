@@ -583,7 +583,7 @@ export default function UniversalStudioPage() {
             03 — <ScrambleText text="UNIVERSAL TEMPLATE STUDIO" />
           </div>
           <h1 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-black">
-            만능 AI 템플릿 · 리포트 · 카톡
+            AI 템플릿
           </h1>
         </div>
 

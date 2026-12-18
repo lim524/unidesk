@@ -30,7 +30,7 @@ const WORKSPACE_INDEX = [
   },
   {
     no: "03",
-    title: "만능 AI 템플릿 · 카톡",
+    title: "AI 템플릿",
     subtitle: "Universal Studio",
     engine: "Vision + Visual AI",
     permission: "Tier 1 / 3",
@@ -45,6 +45,15 @@ const WORKSPACE_INDEX = [
     permission: "2-Pass Verified",
     scope: "쌍둥이 변형 · 오답 클리닉 · 2단 조판",
     href: "/problems",
+  },
+  {
+    no: "05",
+    title: "시험지 · 학생 데이터 분석",
+    subtitle: "Data Analytics",
+    engine: "Vision + Stats AI",
+    permission: "Live Insights",
+    scope: "성적 추이 · 취약 단원 · 시험지 6축 DNA",
+    href: "/analytics",
   },
 ];
 
@@ -132,6 +141,7 @@ export default function LandingPage() {
             <RollLink href="/students" label="Students" />
             <RollLink href="/studio" label="Studio" />
             <RollLink href="/problems" label="Problems" />
+            <RollLink href="/analytics" label="Analytics" />
             <RollLink href="/settings" label="Settings" className="hidden md:inline-block" />
             <span className="hidden h-3 w-px bg-[#E8E8E8] sm:inline-block" />
             <UserProfileMenu showWorkspaceLink />
@@ -548,6 +558,7 @@ export default function LandingPage() {
               <RollLink href="/desk" label="Desk" />
               <RollLink href="/studio" label="Studio" />
               <RollLink href="/problems" label="Problems" />
+              <RollLink href="/analytics" label="Analytics" />
             </div>
           </div>
         </div>

@@ -28,7 +28,16 @@ import { ScrambleText } from "@/components/motion/MathiPrimitives";
 
 export default function SettingsPage() {
   const { authMode, user, profile, workspace, serverPoints, updateProfile, signOut } = useAuth();
-  const { state, cloudSync, regenerateDeviceToken, updateSettingsDirect, resetDemoData } = useUnidesk();
+  const {
+    state,
+    cloudSync,
+    regenerateDeviceToken,
+    updateSettingsDirect,
+    commitAllPendingActions,
+    resetDemoData,
+  } = useUnidesk();
+  const pendingApprovalCount = state.actionLogs.filter(l => l.status === "pending_approval").length;
+  const alwaysApproveOn = Boolean(state.settings.alwaysApproveActions);
   const [bridgeStatusMsg, setBridgeStatusMsg] = useState("");
   const [checkingBridge, setCheckingBridge] = useState(false);
   const [downloadingBridge, setDownloadingBridge] = useState(false);
@@ -159,7 +168,7 @@ export default function SettingsPage() {
       <div className="border-b border-[#E8E8E8] pb-5">
         <div className="flex items-center gap-2 font-mono-tabular text-[11px] text-[#757575]">
           <span className="inline-block h-1.5 w-1.5 bg-accent" />
-          06 — <ScrambleText text="SETTINGS & BRIDGE" />
+          07 — <ScrambleText text="SETTINGS & BRIDGE" />
         </div>
         <h1 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-black">
           학원 설정 · 포인트 색상 · AI 권한 · 카카오톡 브리지
@@ -347,29 +356,105 @@ export default function SettingsPage() {
           <div className="font-mono-tabular text-[11px] font-semibold text-black">03 — AI PERMISSION</div>
           <p className="mt-1 text-xs text-[#757575]">AI가 편집·작성·수정할 때의 승인 게이트 수준</p>
         </div>
-        <div className="grid gap-3 sm:grid-cols-3 lg:col-span-8">
-          {[
-            { id: "conservative" as const, title: "보수적", desc: "대부분의 편집 전 승인 카드 확인" },
-            { id: "standard" as const, title: "표준 (권장)", desc: "단건 즉시(Undo), 일괄 Diff, 발송 승인" },
-            { id: "autonomous" as const, title: "최대 자율", desc: "일괄 기록까지 자동 반영(삭제·발송 승인 유지)" },
-          ].map(opt => {
-            const active = state.settings.autonomyMode === opt.id;
-            return (
+        <div className="space-y-4 lg:col-span-8">
+          {/* Always Approve Toggle Bar */}
+          <div
+            className={`flex flex-col justify-between gap-4 border p-4 transition-colors sm:flex-row sm:items-center ${
+              alwaysApproveOn ? "border-black bg-[#FAFAFA]" : "border-[#E8E8E8] bg-white"
+            }`}
+          >
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <span className="text-xs font-semibold text-black">
+                  항상 승인 (모든 AI 작업 자동 승인)
+                </span>
+                <span
+                  className={`px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold ${
+                    alwaysApproveOn ? "bg-black text-white" : "bg-[#F2F2F2] text-[#757575]"
+                  }`}
+                >
+                  {alwaysApproveOn ? "ON" : "OFF"}
+                </span>
+              </div>
+              <p className="mt-1 break-keep text-[11px] leading-relaxed text-[#757575]">
+                켜두면 일괄 편집·삭제·발송 준비를 포함한 모든 AI 요청을 승인 카드 확인 없이 즉시 자동 반영합니다. (실행 후 UNDO로 되돌리기 가능)
+              </p>
+            </div>
+
+            <div className="flex shrink-0 items-center gap-2">
+              {pendingApprovalCount > 0 && (
+                <button
+                  type="button"
+                  onClick={() => commitAllPendingActions()}
+                  className="whitespace-nowrap border border-black bg-white px-3 py-2 text-[11px] font-semibold text-black transition-colors hover:bg-black hover:text-white"
+                >
+                  대기 {pendingApprovalCount}건 모두 승인
+                </button>
+              )}
               <button
-                key={opt.id}
                 type="button"
-                onClick={() => updateSettingsDirect({ autonomyMode: opt.id })}
-                className={`border p-4 text-left transition-colors ${
-                  active ? "border-accent bg-[#FAFAFA]" : "border-[#E8E8E8] hover:border-black"
+                role="switch"
+                aria-checked={alwaysApproveOn}
+                onClick={() =>
+                  updateSettingsDirect({ alwaysApproveActions: !alwaysApproveOn })
+                }
+                className={`inline-flex items-center gap-2 whitespace-nowrap border px-4 py-2 font-mono-tabular text-xs font-semibold transition-colors ${
+                  alwaysApproveOn
+                    ? "border-black bg-black text-white hover:bg-[#333333]"
+                    : "border-[#CCCCCC] bg-white text-black hover:border-black"
                 }`}
               >
-                <div className={`text-xs font-semibold ${active ? "text-accent" : "text-black"}`}>
-                  {opt.title}
-                </div>
-                <p className="mt-1 text-[11px] leading-relaxed text-[#757575]">{opt.desc}</p>
+                <span
+                  className={`inline-block h-2 w-2 rounded-full ${
+                    alwaysApproveOn ? "bg-[#22C55E]" : "bg-[#CCCCCC]"
+                  }`}
+                />
+                {alwaysApproveOn ? "항상 승인 켜짐" : "항상 승인 켜기"}
               </button>
-            );
-          })}
+            </div>
+          </div>
+
+          {/* 3-Tier Autonomy Modes */}
+          <div className={`grid gap-3 transition-opacity sm:grid-cols-3 ${alwaysApproveOn ? "opacity-55" : ""}`}>
+            {[
+              { id: "conservative" as const, title: "보수적", desc: "대부분의 편집 전 승인 카드 확인" },
+              { id: "standard" as const, title: "표준 (권장)", desc: "단건 즉시(Undo), 일괄 Diff, 발송 승인" },
+              { id: "autonomous" as const, title: "최대 자율", desc: "일괄 기록까지 자동 반영(삭제·발송 승인 유지)" },
+            ].map(opt => {
+              const active = state.settings.autonomyMode === opt.id;
+              return (
+                <button
+                  key={opt.id}
+                  type="button"
+                  onClick={() =>
+                    updateSettingsDirect({
+                      autonomyMode: opt.id,
+                      alwaysApproveActions: false,
+                    })
+                  }
+                  className={`border p-4 text-left transition-colors ${
+                    active && !alwaysApproveOn
+                      ? "border-accent bg-[#FAFAFA]"
+                      : "border-[#E8E8E8] hover:border-black"
+                  }`}
+                >
+                  <div
+                    className={`text-xs font-semibold ${
+                      active && !alwaysApproveOn ? "text-accent" : "text-black"
+                    }`}
+                  >
+                    {opt.title}
+                  </div>
+                  <p className="mt-1 text-[11px] leading-relaxed text-[#757575]">{opt.desc}</p>
+                </button>
+              );
+            })}
+          </div>
+          {alwaysApproveOn && (
+            <p className="text-[11px] text-[#757575]">
+              현재 <strong>항상 승인</strong>이 활성화되어 있습니다. 단계별 승인 모드로 돌아가려면 위 버튼을 끄거나 아래 모드 중 하나를 클릭하세요.
+            </p>
+          )}
         </div>
       </section>
 

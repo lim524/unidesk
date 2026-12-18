@@ -74,7 +74,7 @@ const STAGE_SLIDES: StageSlideItem[] = [
   {
     index: "03",
     code: "UNIVERSAL STUDIO",
-    title: "만능 템플릿 — 보고서·시험분석·명절카드·안내문",
+    title: "AI 템플릿 — 보고서·명절카드·안내문·카톡",
     subtitle: "참조 이미지 한 장으로 학원 맞춤 디자인과 편집 가능한 레이어를 자동 생성",
     prompt: "참조 이미지의 분위기 그대로 배경을 만들고, 학생 성적 그래프와 휴원 안내 문구는 편집 레이어로 분리해줘",
     engine: "Blocks + Layers · Visual Auto-Fix",

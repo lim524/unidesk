@@ -11,13 +11,27 @@ import {
   getDefaultBlockConfig,
   normalizeBlockConfig,
 } from "../blocks/academy-blocks";
+import {
+  CHAT_HISTORY_STORAGE_KEY,
+  DEFAULT_THREAD_TITLE,
+  MAX_CHAT_THREADS,
+  MAX_MESSAGES_PER_THREAD,
+  createFreshThread,
+  enforceThreadQuota,
+  generateThreadTitle,
+  sortChatThreads,
+  trimThreadMessages,
+  type LocalChatHistoryCache,
+} from "@/domains/copilot/chat-history";
 import type {
   AcademySettings,
   AiActionLogEntry,
   AiActionPayload,
+  ChatThread,
   CopilotMessage,
   DailyLearningRecord,
   DocumentInstance,
+  ExamAnalysisReport,
   ExamPaperStyle,
   KakaoJob,
   MathProblemItem,
@@ -57,6 +71,18 @@ interface UnideskContextValue {
   copilotOpen: boolean;
   setCopilotOpen: React.Dispatch<React.SetStateAction<boolean>>;
   copilotBusy: boolean;
+  chatThreads: ChatThread[];
+  activeThreadId: string;
+  activeThreadMessages: CopilotMessage[];
+  chatCloudStatus: "cloud" | "local";
+  chatLoadingThread: boolean;
+  chatLimits: { maxThreads: number; maxMessagesPerThread: number };
+  createNewChatThread: () => string;
+  selectChatThread: (threadId: string) => Promise<void>;
+  renameChatThread: (threadId: string, newTitle: string) => void;
+  togglePinChatThread: (threadId: string) => void;
+  deleteChatThread: (threadId: string) => void;
+  pruneOldChatThreads: (keepUnpinned?: number) => number;
   pushCopilotGuideOnce: (guideId: string, content: string) => void;
   uiContext: UiCopilotContext;
   setUiContext: React.Dispatch<React.SetStateAction<UiCopilotContext>>;
@@ -67,6 +93,8 @@ interface UnideskContextValue {
   dispatchAiAction: (action: AiActionPayload, forceAuto?: boolean) => AiActionLogEntry;
   commitPendingAction: (logId: string) => void;
   rejectPendingAction: (logId: string) => void;
+  commitAllPendingActions: (logIds?: string[]) => number;
+  rejectAllPendingActions: (logIds?: string[]) => number;
   revertAction: (logId: string) => void;
   // Direct UI mutations (also fast & synced)
   upsertDailyDirect: (studentId: string, patch: Partial<DailyLearningRecord>) => void;
@@ -98,6 +126,8 @@ interface UnideskContextValue {
   updateMemoDirect: (id: string, patch: Partial<Omit<WorkspaceMemo, "id" | "createdAt">>) => void;
   toggleMemoDirect: (id: string) => void;
   deleteMemoDirect: (id: string) => void;
+  addExamAnalysisDirect: (report: Omit<ExamAnalysisReport, "id" | "createdAt"> & { id?: string }) => ExamAnalysisReport;
+  deleteExamAnalysisDirect: (id: string) => void;
   resetDemoData: () => void;
 }
 
@@ -689,6 +719,22 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
   const [copilotBusy, setCopilotBusy] = useState(false);
   const [uiContext, setUiContext] = useState<UiCopilotContext>({ route: "/desk" });
 
+  // Multi-thread ChatGPT-style Copilot History (Cap: 50 threads, 100 msgs/thread)
+  const [chatHistory, setChatHistory] = useState<LocalChatHistoryCache>(() => {
+    const initial = createFreshThread(DEFAULT_THREAD_TITLE);
+    return {
+      activeThreadId: initial.thread.id,
+      threads: [initial.thread],
+      messagesByThread: { [initial.thread.id]: initial.messages },
+    };
+  });
+  const [chatCloudStatus, setChatCloudStatus] = useState<"cloud" | "local">("local");
+  const [chatLoadingThread, setChatLoadingThread] = useState(false);
+  const chatHistoryRef = useRef<LocalChatHistoryCache>(chatHistory);
+  chatHistoryRef.current = chatHistory;
+  const chatCloudEnabledRef = useRef(false);
+  const loadedCloudThreadsRef = useRef<Set<string>>(new Set());
+
   // Undo snapshot store (in-memory for current session)
   const undoSnapshotsRef = useRef<Map<string, UnideskState>>(new Map());
   const stateRef = useRef<UnideskState>(state);
@@ -708,6 +754,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
           setState({
             ...parsed,
             memos: Array.isArray(parsed.memos) ? parsed.memos : [],
+            examAnalyses: Array.isArray(parsed.examAnalyses) ? parsed.examAnalyses : [],
             templates: parsed.templates.map(t => ({
               ...t,
               syncWithAcademyBlocks:
@@ -763,6 +810,154 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
     }
     setHydrated(true);
   }, []);
+
+  // Hydrate multi-thread chat history from localStorage (migrating legacy single-thread if needed)
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      const rawChat = localStorage.getItem(CHAT_HISTORY_STORAGE_KEY);
+      if (rawChat) {
+        const parsed = JSON.parse(rawChat) as LocalChatHistoryCache;
+        if (parsed && Array.isArray(parsed.threads) && parsed.threads.length > 0) {
+          const validActive = parsed.threads.some(t => t.id === parsed.activeThreadId)
+            ? parsed.activeThreadId
+            : parsed.threads[0].id;
+          const enforced = enforceThreadQuota(
+            parsed.threads,
+            parsed.messagesByThread || {},
+            validActive,
+            MAX_CHAT_THREADS
+          );
+          setChatHistory({
+            activeThreadId: enforced.threads.some(t => t.id === validActive)
+              ? validActive
+              : enforced.threads[0].id,
+            threads: enforced.threads,
+            messagesByThread: enforced.messagesByThread,
+          });
+          return;
+        }
+      }
+
+      // One-time migration from legacy state.copilotMessages
+      const legacyMsgs = stateRef.current.copilotMessages || [];
+      const hasUserLegacy = legacyMsgs.some(m => m.role === "user");
+      if (hasUserLegacy) {
+        const firstUser = legacyMsgs.find(m => m.role === "user");
+        const lastMsg = legacyMsgs[legacyMsgs.length - 1];
+        const fresh = createFreshThread(
+          generateThreadTitle(firstUser?.content || "이전 대화")
+        );
+        const migratedThread: ChatThread = {
+          ...fresh.thread,
+          messageCount: legacyMsgs.length,
+          lastMessageAt: lastMsg?.createdAt || fresh.thread.lastMessageAt,
+          createdAt: legacyMsgs[0]?.createdAt || fresh.thread.createdAt,
+        };
+        setChatHistory({
+          activeThreadId: migratedThread.id,
+          threads: [migratedThread],
+          messagesByThread: {
+            [migratedThread.id]: trimThreadMessages(legacyMsgs, MAX_MESSAGES_PER_THREAD),
+          },
+        });
+      }
+    } catch {
+      // ignore corrupted chat cache
+    }
+  }, [hydrated]);
+
+  // Persist multi-thread chat history to localStorage
+  useEffect(() => {
+    if (!hydrated) return;
+    try {
+      localStorage.setItem(CHAT_HISTORY_STORAGE_KEY, JSON.stringify(chatHistory));
+    } catch {
+      // ignore quota error
+    }
+  }, [chatHistory, hydrated]);
+
+  // Load multi-thread chat history from Supabase when dedicated tables exist
+  useEffect(() => {
+    if (!hydrated) return;
+    const supabase = getSupabaseBrowserClient();
+    if (authMode !== "supabase" || !supabase || !user?.id) {
+      chatCloudEnabledRef.current = false;
+      setChatCloudStatus("local");
+      return;
+    }
+
+    let cancelled = false;
+    const ownerId = user.id;
+
+    (async () => {
+      const { data: rows, error } = await supabase
+        .from("unidesk_chat_threads")
+        .select("id, title, pinned, message_count, last_message_at, created_at, updated_at")
+        .eq("owner_id", ownerId)
+        .order("pinned", { ascending: false })
+        .order("last_message_at", { ascending: false })
+        .limit(MAX_CHAT_THREADS);
+
+      if (cancelled) return;
+      if (error) {
+        // Table not migrated yet (e.g. 42P01) -> gracefully continue with localStorage cache
+        chatCloudEnabledRef.current = false;
+        setChatCloudStatus("local");
+        return;
+      }
+
+      chatCloudEnabledRef.current = true;
+      setChatCloudStatus("cloud");
+
+      if (!rows || rows.length === 0) return;
+
+      const remoteThreads: ChatThread[] = rows.map(r => ({
+        id: r.id,
+        title: r.title || DEFAULT_THREAD_TITLE,
+        pinned: Boolean(r.pinned),
+        messageCount: Number(r.message_count) || 0,
+        lastMessageAt: r.last_message_at || r.updated_at || r.created_at,
+        createdAt: r.created_at,
+        updatedAt: r.updated_at || r.created_at,
+      }));
+
+      const firstId = remoteThreads[0].id;
+      const { data: msgRows } = await supabase
+        .from("unidesk_chat_messages")
+        .select("id, role, content, attachments, action_logs, model_used, created_at")
+        .eq("owner_id", ownerId)
+        .eq("thread_id", firstId)
+        .order("created_at", { ascending: true })
+        .limit(MAX_MESSAGES_PER_THREAD);
+
+      if (cancelled) return;
+      loadedCloudThreadsRef.current.add(firstId);
+
+      const loadedMsgs: CopilotMessage[] = (msgRows || []).map(m => ({
+        id: m.id,
+        role: m.role === "user" ? "user" : "assistant",
+        content: m.content || "",
+        attachments: Array.isArray(m.attachments) ? m.attachments : undefined,
+        actionLogs: Array.isArray(m.action_logs) ? m.action_logs : undefined,
+        modelUsed: m.model_used || undefined,
+        createdAt: m.created_at,
+      }));
+
+      setChatHistory(prev => ({
+        activeThreadId: firstId,
+        threads: sortChatThreads(remoteThreads),
+        messagesByThread: {
+          ...prev.messagesByThread,
+          [firstId]: loadedMsgs.length > 0 ? loadedMsgs : createFreshThread().messages,
+        },
+      }));
+    })();
+
+    return () => {
+      cancelled = true;
+    };
+  }, [hydrated, authMode, user?.id]);
 
   useEffect(() => {
     if (!hydrated) return;
@@ -874,6 +1069,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
               }))
             : prev.templates,
           memos: Array.isArray(remote.memos) ? remote.memos : prev.memos,
+          examAnalyses: Array.isArray(remote.examAnalyses) ? remote.examAnalyses : prev.examAnalyses || [],
           kakaoJobs: [...cloudJobs, ...draftLocalOnly],
           settings: {
             ...prev.settings,
@@ -1084,7 +1280,8 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
   const dispatchAiAction = useCallback(
     (action: AiActionPayload, forceAuto = false): AiActionLogEntry => {
       const current = stateRef.current;
-      const tier = forceAuto ? 1 : resolvePermissionTier(action, current.settings.autonomyMode);
+      const autoApproved = forceAuto || Boolean(current.settings.alwaysApproveActions);
+      const tier = autoApproved ? 1 : resolvePermissionTier(action, current.settings.autonomyMode);
       const id = `act-${crypto.randomUUID().slice(0, 8)}`;
       const entry: AiActionLogEntry = {
         id,
@@ -1132,6 +1329,16 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         })),
       };
     });
+    setChatHistory(prev => {
+      const nextMap: Record<string, CopilotMessage[]> = {};
+      for (const [tid, msgs] of Object.entries(prev.messagesByThread)) {
+        nextMap[tid] = msgs.map(m => ({
+          ...m,
+          actionLogs: m.actionLogs?.map(l => (l.id === logId ? { ...l, status: "applied" } : l)),
+        }));
+      }
+      return { ...prev, messagesByThread: nextMap };
+    });
   }, []);
 
   const rejectPendingAction = useCallback((logId: string) => {
@@ -1143,6 +1350,102 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         actionLogs: m.actionLogs?.map(l => (l.id === logId ? { ...l, status: "rejected" } : l)),
       })),
     }));
+    setChatHistory(prev => {
+      const nextMap: Record<string, CopilotMessage[]> = {};
+      for (const [tid, msgs] of Object.entries(prev.messagesByThread)) {
+        nextMap[tid] = msgs.map(m => ({
+          ...m,
+          actionLogs: m.actionLogs?.map(l => (l.id === logId ? { ...l, status: "rejected" } : l)),
+        }));
+      }
+      return { ...prev, messagesByThread: nextMap };
+    });
+  }, []);
+
+  const commitAllPendingActions = useCallback((logIds?: string[]) => {
+    const idFilter = logIds ? new Set(logIds) : null;
+    const pendingList = stateRef.current.actionLogs
+      .filter(l => l.status === "pending_approval" && (!idFilter || idFilter.has(l.id)))
+      .slice()
+      .reverse(); // apply oldest -> newest so dependent actions succeed in order
+
+    if (pendingList.length === 0) return 0;
+    const targetIds = new Set(pendingList.map(l => l.id));
+
+    setState(prev => {
+      let nextState = prev;
+      for (const item of pendingList) {
+        const liveEntry = nextState.actionLogs.find(l => l.id === item.id);
+        if (!liveEntry || liveEntry.status !== "pending_approval") continue;
+        undoSnapshotsRef.current.set(item.id, nextState);
+        nextState = applyActionToState(nextState, liveEntry.action);
+      }
+      return {
+        ...nextState,
+        actionLogs: nextState.actionLogs.map(l =>
+          targetIds.has(l.id) ? { ...l, status: "applied" } : l
+        ),
+        copilotMessages: nextState.copilotMessages.map(m => ({
+          ...m,
+          actionLogs: m.actionLogs?.map(l =>
+            targetIds.has(l.id) ? { ...l, status: "applied" } : l
+          ),
+        })),
+      };
+    });
+
+    setChatHistory(prev => {
+      const nextMap: Record<string, CopilotMessage[]> = {};
+      for (const [tid, msgs] of Object.entries(prev.messagesByThread)) {
+        nextMap[tid] = msgs.map(m => ({
+          ...m,
+          actionLogs: m.actionLogs?.map(l =>
+            targetIds.has(l.id) ? { ...l, status: "applied" } : l
+          ),
+        }));
+      }
+      return { ...prev, messagesByThread: nextMap };
+    });
+
+    return pendingList.length;
+  }, []);
+
+  const rejectAllPendingActions = useCallback((logIds?: string[]) => {
+    const idFilter = logIds ? new Set(logIds) : null;
+    const targetIds = new Set(
+      stateRef.current.actionLogs
+        .filter(l => l.status === "pending_approval" && (!idFilter || idFilter.has(l.id)))
+        .map(l => l.id)
+    );
+    if (targetIds.size === 0) return 0;
+
+    setState(prev => ({
+      ...prev,
+      actionLogs: prev.actionLogs.map(l =>
+        targetIds.has(l.id) ? { ...l, status: "rejected" } : l
+      ),
+      copilotMessages: prev.copilotMessages.map(m => ({
+        ...m,
+        actionLogs: m.actionLogs?.map(l =>
+          targetIds.has(l.id) ? { ...l, status: "rejected" } : l
+        ),
+      })),
+    }));
+
+    setChatHistory(prev => {
+      const nextMap: Record<string, CopilotMessage[]> = {};
+      for (const [tid, msgs] of Object.entries(prev.messagesByThread)) {
+        nextMap[tid] = msgs.map(m => ({
+          ...m,
+          actionLogs: m.actionLogs?.map(l =>
+            targetIds.has(l.id) ? { ...l, status: "rejected" } : l
+          ),
+        }));
+      }
+      return { ...prev, messagesByThread: nextMap };
+    });
+
+    return targetIds.size;
   }, []);
 
   const revertAction = useCallback((logId: string) => {
@@ -1156,8 +1459,259 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
       })),
       actionLogs: prev.actionLogs.map(l => (l.id === logId ? { ...l, status: "reverted" } : l)),
     }));
+    setChatHistory(prev => {
+      const nextMap: Record<string, CopilotMessage[]> = {};
+      for (const [tid, msgs] of Object.entries(prev.messagesByThread)) {
+        nextMap[tid] = msgs.map(m => ({
+          ...m,
+          actionLogs: m.actionLogs?.map(l => (l.id === logId ? { ...l, status: "reverted" } : l)),
+        }));
+      }
+      return { ...prev, messagesByThread: nextMap };
+    });
     undoSnapshotsRef.current.delete(logId);
   }, []);
+
+  // ---------- ChatGPT-Style Multi-Thread Actions (Max 50 Threads) ----------
+
+  const syncThreadUpsertCloud = useCallback(
+    async (thread: ChatThread) => {
+      if (!chatCloudEnabledRef.current || authMode !== "supabase" || !user?.id) return;
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      await supabase.from("unidesk_chat_threads").upsert({
+        id: thread.id,
+        owner_id: user.id,
+        title: thread.title,
+        pinned: thread.pinned,
+        message_count: thread.messageCount,
+        last_message_at: thread.lastMessageAt,
+        created_at: thread.createdAt,
+        updated_at: thread.updatedAt,
+      });
+    },
+    [authMode, user?.id]
+  );
+
+  const syncMessageInsertCloud = useCallback(
+    async (threadId: string, msg: CopilotMessage) => {
+      if (!chatCloudEnabledRef.current || authMode !== "supabase" || !user?.id) return;
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      await supabase.from("unidesk_chat_messages").insert({
+        id: msg.id,
+        thread_id: threadId,
+        owner_id: user.id,
+        role: msg.role,
+        content: msg.content,
+        attachments: msg.attachments ?? null,
+        action_logs: msg.actionLogs ?? null,
+        model_used: msg.modelUsed ?? null,
+        created_at: msg.createdAt,
+      });
+    },
+    [authMode, user?.id]
+  );
+
+  const syncDeleteThreadsCloud = useCallback(
+    async (threadIds: string[]) => {
+      if (!threadIds.length || !chatCloudEnabledRef.current || authMode !== "supabase" || !user?.id) {
+        return;
+      }
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      await supabase
+        .from("unidesk_chat_threads")
+        .delete()
+        .eq("owner_id", user.id)
+        .in("id", threadIds);
+    },
+    [authMode, user?.id]
+  );
+
+  const createNewChatThread = useCallback(() => {
+    const current = chatHistoryRef.current;
+    // Reuse an existing untouched empty thread if currently active
+    const activeMsgs = current.messagesByThread[current.activeThreadId] || [];
+    const activeThread = current.threads.find(t => t.id === current.activeThreadId);
+    if (
+      activeThread &&
+      activeThread.title === DEFAULT_THREAD_TITLE &&
+      !activeMsgs.some(m => m.role === "user")
+    ) {
+      return activeThread.id;
+    }
+
+    const fresh = createFreshThread(DEFAULT_THREAD_TITLE);
+    const enforced = enforceThreadQuota(
+      [fresh.thread, ...current.threads],
+      { ...current.messagesByThread, [fresh.thread.id]: fresh.messages },
+      fresh.thread.id,
+      MAX_CHAT_THREADS
+    );
+
+    setChatHistory({
+      activeThreadId: fresh.thread.id,
+      threads: enforced.threads,
+      messagesByThread: enforced.messagesByThread,
+    });
+    loadedCloudThreadsRef.current.add(fresh.thread.id);
+
+    if (enforced.prunedIds.length > 0) {
+      void syncDeleteThreadsCloud(enforced.prunedIds);
+    }
+    return fresh.thread.id;
+  }, [syncDeleteThreadsCloud]);
+
+  const selectChatThread = useCallback(
+    async (threadId: string) => {
+      setChatHistory(prev =>
+        prev.threads.some(t => t.id === threadId) ? { ...prev, activeThreadId: threadId } : prev
+      );
+
+      if (
+        chatCloudEnabledRef.current &&
+        authMode === "supabase" &&
+        user?.id &&
+        !loadedCloudThreadsRef.current.has(threadId)
+      ) {
+        const supabase = getSupabaseBrowserClient();
+        if (!supabase) return;
+        setChatLoadingThread(true);
+        try {
+          const { data: msgRows } = await supabase
+            .from("unidesk_chat_messages")
+            .select("id, role, content, attachments, action_logs, model_used, created_at")
+            .eq("owner_id", user.id)
+            .eq("thread_id", threadId)
+            .order("created_at", { ascending: true })
+            .limit(MAX_MESSAGES_PER_THREAD);
+
+          loadedCloudThreadsRef.current.add(threadId);
+          if (msgRows && msgRows.length > 0) {
+            const loadedMsgs: CopilotMessage[] = msgRows.map(m => ({
+              id: m.id,
+              role: m.role === "user" ? "user" : "assistant",
+              content: m.content || "",
+              attachments: Array.isArray(m.attachments) ? m.attachments : undefined,
+              actionLogs: Array.isArray(m.action_logs) ? m.action_logs : undefined,
+              modelUsed: m.model_used || undefined,
+              createdAt: m.created_at,
+            }));
+            setChatHistory(prev => ({
+              ...prev,
+              messagesByThread: {
+                ...prev.messagesByThread,
+                [threadId]: loadedMsgs,
+              },
+            }));
+          }
+        } finally {
+          setChatLoadingThread(false);
+        }
+      }
+    },
+    [authMode, user?.id]
+  );
+
+  const renameChatThread = useCallback(
+    (threadId: string, newTitle: string) => {
+      const clean = newTitle.trim();
+      if (!clean) return;
+      const nowIso = new Date().toISOString();
+      let updatedThread: ChatThread | null = null;
+      setChatHistory(prev => ({
+        ...prev,
+        threads: prev.threads.map(t => {
+          if (t.id !== threadId) return t;
+          updatedThread = { ...t, title: clean.slice(0, 48), updatedAt: nowIso };
+          return updatedThread;
+        }),
+      }));
+      if (updatedThread) {
+        void syncThreadUpsertCloud(updatedThread);
+      }
+    },
+    [syncThreadUpsertCloud]
+  );
+
+  const togglePinChatThread = useCallback(
+    (threadId: string) => {
+      const nowIso = new Date().toISOString();
+      let updatedThread: ChatThread | null = null;
+      setChatHistory(prev => {
+        const nextThreads = prev.threads.map(t => {
+          if (t.id !== threadId) return t;
+          updatedThread = { ...t, pinned: !t.pinned, updatedAt: nowIso };
+          return updatedThread;
+        });
+        return { ...prev, threads: sortChatThreads(nextThreads) };
+      });
+      if (updatedThread) {
+        void syncThreadUpsertCloud(updatedThread);
+      }
+    },
+    [syncThreadUpsertCloud]
+  );
+
+  const deleteChatThread = useCallback(
+    (threadId: string) => {
+      setChatHistory(prev => {
+        const remaining = prev.threads.filter(t => t.id !== threadId);
+        const nextMessages = { ...prev.messagesByThread };
+        delete nextMessages[threadId];
+
+        if (remaining.length === 0) {
+          const fresh = createFreshThread(DEFAULT_THREAD_TITLE);
+          return {
+            activeThreadId: fresh.thread.id,
+            threads: [fresh.thread],
+            messagesByThread: { [fresh.thread.id]: fresh.messages },
+          };
+        }
+
+        const nextActive =
+          prev.activeThreadId === threadId ? remaining[0].id : prev.activeThreadId;
+        return {
+          activeThreadId: nextActive,
+          threads: remaining,
+          messagesByThread: nextMessages,
+        };
+      });
+      loadedCloudThreadsRef.current.delete(threadId);
+      void syncDeleteThreadsCloud([threadId]);
+    },
+    [syncDeleteThreadsCloud]
+  );
+
+  const pruneOldChatThreads = useCallback(
+    (keepUnpinned = 20) => {
+      const current = chatHistoryRef.current;
+      const unpinned = current.threads
+        .filter(t => !t.pinned && t.id !== current.activeThreadId)
+        .sort((a, b) => b.lastMessageAt.localeCompare(a.lastMessageAt));
+
+      const victims = unpinned.slice(Math.max(0, keepUnpinned)).map(t => t.id);
+      if (victims.length === 0) return 0;
+
+      const victimSet = new Set(victims);
+      const nextThreads = current.threads.filter(t => !victimSet.has(t.id));
+      const nextMessages: Record<string, CopilotMessage[]> = {};
+      for (const [tid, msgs] of Object.entries(current.messagesByThread)) {
+        if (!victimSet.has(tid)) nextMessages[tid] = msgs;
+      }
+
+      setChatHistory({
+        activeThreadId: current.activeThreadId,
+        threads: nextThreads,
+        messagesByThread: nextMessages,
+      });
+      for (const id of victims) loadedCloudThreadsRef.current.delete(id);
+      void syncDeleteThreadsCloud(victims);
+      return victims.length;
+    },
+    [syncDeleteThreadsCloud]
+  );
 
   const sendCopilotPrompt = useCallback(
     async (
@@ -1167,18 +1721,80 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
       const cleanPrompt = prompt.trim();
       if (!cleanPrompt && !attachment) return;
 
+      const nowIso = new Date().toISOString();
+      const targetThreadId = chatHistoryRef.current.activeThreadId;
+      const existingThread = chatHistoryRef.current.threads.find(t => t.id === targetThreadId);
+
       const userMsg: CopilotMessage = {
         id: `msg-${crypto.randomUUID().slice(0, 8)}`,
         role: "user",
         content: cleanPrompt || `${attachment?.name} 파일을 분석해 주세요.`,
         attachments: attachment ? [{ name: attachment.name, mimeType: attachment.mimeType }] : undefined,
-        createdAt: new Date().toISOString(),
+        createdAt: nowIso,
       };
+
+      const shouldAutoTitle =
+        !existingThread || existingThread.title === DEFAULT_THREAD_TITLE;
+      const nextTitle = shouldAutoTitle
+        ? generateThreadTitle(cleanPrompt, attachment?.name)
+        : existingThread.title;
+
+      let updatedThreadForCloud: ChatThread | null = null;
+      let prunedCloudIds: string[] = [];
+
+      setChatHistory(prev => {
+        const curMsgs = prev.messagesByThread[targetThreadId] || [];
+        const nextMsgs = trimThreadMessages([...curMsgs, userMsg], MAX_MESSAGES_PER_THREAD);
+        const baseThread: ChatThread = prev.threads.find(t => t.id === targetThreadId) ?? {
+          id: targetThreadId,
+          title: nextTitle,
+          pinned: false,
+          messageCount: nextMsgs.length,
+          lastMessageAt: nowIso,
+          createdAt: nowIso,
+          updatedAt: nowIso,
+        };
+        const nextThread: ChatThread = {
+          ...baseThread,
+          title: nextTitle,
+          messageCount: nextMsgs.length,
+          lastMessageAt: nowIso,
+          updatedAt: nowIso,
+        };
+        updatedThreadForCloud = nextThread;
+
+        const mergedThreads = [
+          nextThread,
+          ...prev.threads.filter(t => t.id !== targetThreadId),
+        ];
+        const enforced = enforceThreadQuota(
+          mergedThreads,
+          { ...prev.messagesByThread, [targetThreadId]: nextMsgs },
+          targetThreadId,
+          MAX_CHAT_THREADS
+        );
+        prunedCloudIds = enforced.prunedIds;
+        return {
+          activeThreadId: targetThreadId,
+          threads: enforced.threads,
+          messagesByThread: enforced.messagesByThread,
+        };
+      });
 
       setState(prev => ({
         ...prev,
-        copilotMessages: [...prev.copilotMessages, userMsg],
+        copilotMessages: trimThreadMessages([...prev.copilotMessages, userMsg], 40),
       }));
+
+      if (updatedThreadForCloud) {
+        void syncThreadUpsertCloud(updatedThreadForCloud).then(() =>
+          syncMessageInsertCloud(targetThreadId, userMsg)
+        );
+      }
+      if (prunedCloudIds.length > 0) {
+        void syncDeleteThreadsCloud(prunedCloudIds);
+      }
+
       setCopilotBusy(true);
 
       try {
@@ -1240,18 +1856,45 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
           }
         }
 
+        const replyIso = new Date().toISOString();
         const assistantMsg: CopilotMessage = {
           id: `msg-${crypto.randomUUID().slice(0, 8)}`,
           role: "assistant",
           content: data.reply || data.error || "요청하신 작업을 처리했습니다.",
           modelUsed: data.modelUsed || snapshot.settings.fastModel,
           actionLogs: logs.length ? logs : undefined,
-          createdAt: new Date().toISOString(),
+          createdAt: replyIso,
         };
+
+        let finalThreadForCloud: ChatThread | null = null;
+        setChatHistory(prev => {
+          const curMsgs = prev.messagesByThread[targetThreadId] || [];
+          const nextMsgs = trimThreadMessages([...curMsgs, assistantMsg], MAX_MESSAGES_PER_THREAD);
+          const nextThreads = sortChatThreads(
+            prev.threads.map(t => {
+              if (t.id !== targetThreadId) return t;
+              finalThreadForCloud = {
+                ...t,
+                messageCount: nextMsgs.length,
+                lastMessageAt: replyIso,
+                updatedAt: replyIso,
+              };
+              return finalThreadForCloud;
+            })
+          );
+          return {
+            ...prev,
+            threads: nextThreads,
+            messagesByThread: {
+              ...prev.messagesByThread,
+              [targetThreadId]: nextMsgs,
+            },
+          };
+        });
 
         setState(prev => ({
           ...prev,
-          copilotMessages: [...prev.copilotMessages, assistantMsg],
+          copilotMessages: trimThreadMessages([...prev.copilotMessages, assistantMsg], 40),
           settings: {
             ...prev.settings,
             aiPointsBalance:
@@ -1260,22 +1903,39 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
                 : Math.max(0, prev.settings.aiPointsBalance - (logs.length ? 3 : 1)),
           },
         }));
+
+        if (finalThreadForCloud) {
+          void syncThreadUpsertCloud(finalThreadForCloud);
+          void syncMessageInsertCloud(targetThreadId, assistantMsg);
+        }
       } catch (e) {
+        const errIso = new Date().toISOString();
         const errMsg: CopilotMessage = {
           id: `msg-${crypto.randomUUID().slice(0, 8)}`,
           role: "assistant",
           content: `처리 중 오류가 발생했습니다: ${e instanceof Error ? e.message : "네트워크 오류"}`,
-          createdAt: new Date().toISOString(),
+          createdAt: errIso,
         };
+        setChatHistory(prev => {
+          const curMsgs = prev.messagesByThread[targetThreadId] || [];
+          const nextMsgs = trimThreadMessages([...curMsgs, errMsg], MAX_MESSAGES_PER_THREAD);
+          return {
+            ...prev,
+            messagesByThread: {
+              ...prev.messagesByThread,
+              [targetThreadId]: nextMsgs,
+            },
+          };
+        });
         setState(prev => ({
           ...prev,
-          copilotMessages: [...prev.copilotMessages, errMsg],
+          copilotMessages: trimThreadMessages([...prev.copilotMessages, errMsg], 40),
         }));
       } finally {
         setCopilotBusy(false);
       }
     },
-    [uiContext, dispatchAiAction]
+    [uiContext, dispatchAiAction, syncThreadUpsertCloud, syncMessageInsertCloud, syncDeleteThreadsCloud]
   );
 
   // Direct UI mutations
@@ -1643,30 +2303,73 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
     }));
   }, []);
 
+  const addExamAnalysisDirect = useCallback(
+    (report: Omit<ExamAnalysisReport, "id" | "createdAt"> & { id?: string }) => {
+      const created: ExamAnalysisReport = {
+        ...report,
+        id: report.id || `exam-anl-${crypto.randomUUID().slice(0, 8)}`,
+        createdAt: new Date().toISOString(),
+      };
+      setState(prev => ({
+        ...prev,
+        examAnalyses: [created, ...(prev.examAnalyses || []).filter(r => r.id !== created.id)],
+      }));
+      return created;
+    },
+    []
+  );
+
+  const deleteExamAnalysisDirect = useCallback((id: string) => {
+    setState(prev => ({
+      ...prev,
+      examAnalyses: (prev.examAnalyses || []).filter(r => r.id !== id),
+    }));
+  }, []);
+
   const pushCopilotGuideOnce = useCallback((guideId: string, content: string) => {
+    const guideMsg: CopilotMessage = {
+      id: guideId,
+      role: "assistant",
+      content,
+      createdAt: new Date().toISOString(),
+    };
     setState(prev => {
       if (prev.copilotMessages.some(m => m.id === guideId)) return prev;
       return {
         ...prev,
-        copilotMessages: [
-          ...prev.copilotMessages,
-          {
-            id: guideId,
-            role: "assistant",
-            content,
-            createdAt: new Date().toISOString(),
-          },
-        ],
+        copilotMessages: [...prev.copilotMessages, guideMsg],
+      };
+    });
+    setChatHistory(prev => {
+      const tid = prev.activeThreadId;
+      const curMsgs = prev.messagesByThread[tid] || [];
+      if (curMsgs.some(m => m.id === guideId)) return prev;
+      return {
+        ...prev,
+        messagesByThread: {
+          ...prev.messagesByThread,
+          [tid]: trimThreadMessages([...curMsgs, guideMsg], MAX_MESSAGES_PER_THREAD),
+        },
       };
     });
   }, []);
 
+  const activeThreadMessages =
+    chatHistory.messagesByThread[chatHistory.activeThreadId] || state.copilotMessages;
+
   const resetDemoData = useCallback(() => {
     const fresh = createInitialSeedState();
+    const freshChat = createFreshThread(DEFAULT_THREAD_TITLE);
     undoSnapshotsRef.current.clear();
     setState(fresh);
+    setChatHistory({
+      activeThreadId: freshChat.thread.id,
+      threads: [freshChat.thread],
+      messagesByThread: { [freshChat.thread.id]: freshChat.messages },
+    });
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(fresh));
+      localStorage.removeItem(CHAT_HISTORY_STORAGE_KEY);
     } catch {
       // ignore
     }
@@ -1682,6 +2385,21 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         copilotOpen,
         setCopilotOpen,
         copilotBusy,
+        chatThreads: chatHistory.threads,
+        activeThreadId: chatHistory.activeThreadId,
+        activeThreadMessages,
+        chatCloudStatus,
+        chatLoadingThread,
+        chatLimits: {
+          maxThreads: MAX_CHAT_THREADS,
+          maxMessagesPerThread: MAX_MESSAGES_PER_THREAD,
+        },
+        createNewChatThread,
+        selectChatThread,
+        renameChatThread,
+        togglePinChatThread,
+        deleteChatThread,
+        pruneOldChatThreads,
         pushCopilotGuideOnce,
         uiContext,
         setUiContext,
@@ -1689,6 +2407,8 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         dispatchAiAction,
         commitPendingAction,
         rejectPendingAction,
+        commitAllPendingActions,
+        rejectAllPendingActions,
         revertAction,
         upsertDailyDirect,
         addStudentDirect,
@@ -1709,6 +2429,8 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         updateMemoDirect,
         toggleMemoDirect,
         deleteMemoDirect,
+        addExamAnalysisDirect,
+        deleteExamAnalysisDirect,
         resetDemoData,
       }}
     >

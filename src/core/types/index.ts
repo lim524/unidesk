@@ -343,6 +343,77 @@ export interface WorkspaceMemo {
   updatedAt: string;
 }
 
+// ---------- Exam Paper Analytics ----------
+
+export interface ExamUnitStat {
+  unit: string;
+  questionCount: number;
+  points: number;
+  sharePct: number;
+  avgDifficulty: "하" | "중" | "상" | "킬러";
+}
+
+export interface ExamDifficultyStat {
+  level: "하" | "중" | "상" | "킬러";
+  count: number;
+  points: number;
+  sharePct: number;
+}
+
+export interface ExamQuestionMapItem {
+  number: string;
+  type: "객관식" | "단답형" | "서술형";
+  unit: string;
+  difficulty: "하" | "중" | "상" | "킬러";
+  points: number;
+  concept: string;
+  trapNote?: string;
+}
+
+export interface ExamDnaAxis {
+  label: string;
+  score: number; // 0..100
+  baseline: number; // 0..100 typical school benchmark
+}
+
+export interface ExamAnalysisReport {
+  id: string;
+  title: string;
+  schoolName: string;
+  grade: string;
+  semester: string;
+  subject: string;
+  examDate: string;
+  sourceFileName?: string;
+  totalQuestions: number;
+  totalPoints: number;
+  overallDifficulty: number; // 1.0 .. 10.0
+  hitRatePct?: number;
+  expectedCutoffs: {
+    grade1: number;
+    grade2: number;
+    grade3: number;
+  };
+  prevYearDiffNote: string;
+  headline: string;
+  keyFindings: string[];
+  strategyTips: string[];
+  questionTypes: {
+    objectiveCount: number;
+    objectivePoints: number;
+    shortAnswerCount: number;
+    shortAnswerPoints: number;
+    essayCount: number;
+    essayPoints: number;
+  };
+  unitBreakdown: ExamUnitStat[];
+  difficultyBreakdown: ExamDifficultyStat[];
+  dnaAxes: ExamDnaAxis[];
+  questionMap: ExamQuestionMapItem[];
+  modelUsed?: string;
+  createdAt: string;
+}
+
 export type AiActionPayload =
   | { type: "add_class"; name: string; scheduleDays?: number[] }
   | { type: "delete_class"; classId?: string; name: string }
@@ -504,6 +575,16 @@ export interface CopilotMessage {
   createdAt: string;
 }
 
+export interface ChatThread {
+  id: string;
+  title: string;
+  pinned: boolean;
+  messageCount: number;
+  lastMessageAt: string;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface AcademySettings {
   academyName: string;
   directorName: string;
@@ -512,6 +593,7 @@ export interface AcademySettings {
   blockConfig?: AcademyBlockConfig;
   aiPersonaPrompt: string;
   autonomyMode: "conservative" | "standard" | "autonomous";
+  alwaysApproveActions?: boolean;
   reasoningModel: string;
   fastModel: string;
   visualModel: string;
@@ -531,6 +613,7 @@ export interface UnideskState {
   examPaperStyle: ExamPaperStyle;
   kakaoJobs: KakaoJob[];
   memos: WorkspaceMemo[];
+  examAnalyses?: ExamAnalysisReport[];
   actionLogs: AiActionLogEntry[];
   copilotMessages: CopilotMessage[];
   settings: AcademySettings;

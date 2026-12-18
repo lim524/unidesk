@@ -198,7 +198,7 @@ export default function MemoCalendarPage() {
         <div>
           <div className="flex items-center gap-2 font-mono-tabular text-[11px] text-[#757575]">
             <span className="inline-block h-1.5 w-1.5 bg-accent" />
-            05 — <ScrambleText text="CALENDAR MEMO" />
+            06 — <ScrambleText text="CALENDAR MEMO" />
             <span className="ml-2 font-semibold text-accent">● AI CO-PILOT SYNCED</span>
           </div>
           <h1 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-black">

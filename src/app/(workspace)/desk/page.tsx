@@ -315,10 +315,16 @@ export default function TodayDeskPage() {
               학생 시트 <ArrowUpRight size={13} />
             </Link>
             <Link
+              href="/analytics"
+              className="inline-flex items-center gap-1 text-[#757575] transition-colors hover:text-black"
+            >
+              데이터 분석 <ArrowUpRight size={13} />
+            </Link>
+            <Link
               href="/studio"
               className="inline-flex items-center gap-1 bg-black px-4 py-2 font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
             >
-              만능 템플릿 · 카톡 <ArrowUpRight size={13} />
+              AI 템플릿 <ArrowUpRight size={13} />
             </Link>
           </div>
         </div>

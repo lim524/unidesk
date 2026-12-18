@@ -14,10 +14,11 @@ import { GlobalCopilotSidebar } from "@/components/copilot/GlobalCopilotSidebar"
 const NAV_ITEMS = [
   { href: "/desk", no: "01", label: "Desk", kor: "오늘의 데스크" },
   { href: "/students", no: "02", label: "Students", kor: "학생 시트" },
-  { href: "/studio", no: "03", label: "Studio", kor: "만능 템플릿" },
+  { href: "/studio", no: "03", label: "Studio", kor: "AI 템플릿" },
   { href: "/problems", no: "04", label: "Problems", kor: "문제 · 시험지" },
-  { href: "/memo", no: "05", label: "Memo", kor: "메모 · 인수인계" },
-  { href: "/settings", no: "06", label: "Settings", kor: "설정" },
+  { href: "/analytics", no: "05", label: "Analytics", kor: "데이터 분석" },
+  { href: "/memo", no: "06", label: "Memo", kor: "메모 · 인수인계" },
+  { href: "/settings", no: "07", label: "Settings", kor: "설정" },
 ];
 
 function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
@@ -36,18 +37,18 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
   return (
     <div className="flex h-screen w-screen flex-col overflow-hidden bg-white text-black print:block print:h-auto print:w-auto print:overflow-visible">
       {/* Ultra-Thin Fixed Mathi Top Bar (~44px) — eliminates bulky left sidebar for spacious editorial split views */}
-      <header className="no-print mathi-glass z-40 flex h-11 shrink-0 items-center justify-between border-b border-[#E8E8E8] px-4 sm:px-6">
-        <div className="flex items-center gap-5">
-          <Link href="/" className="focus:outline-none">
+      <header className="no-print mathi-glass z-40 flex h-11 shrink-0 items-center justify-between gap-3 border-b border-[#E8E8E8] px-4 sm:px-6">
+        <div className="flex min-w-0 items-center gap-3 lg:gap-5">
+          <Link href="/" className="shrink-0 focus:outline-none">
             <UnideskLogo size="sm" />
           </Link>
-          <span className="hidden h-3 w-px bg-[#E8E8E8] lg:inline-block" />
-          <nav className="flex items-center gap-4 sm:gap-6">
+          <span className="hidden h-3 w-px shrink-0 bg-[#E8E8E8] lg:inline-block" />
+          <nav className="flex min-w-0 items-center gap-3 overflow-x-auto sm:gap-4 lg:gap-5">
             {NAV_ITEMS.map(item => {
               const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
               return (
-                <div key={item.href} className="inline-flex items-center gap-1.5">
-                  {active && <span className="inline-block h-1.5 w-1.5 bg-accent" />}
+                <div key={item.href} className="inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap">
+                  {active && <span className="inline-block h-1.5 w-1.5 shrink-0 bg-accent" />}
                   <RollLink
                     href={item.href}
                     label={item.label}
@@ -71,12 +72,14 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
         </div>
 
         {/* Right Telemetry, Profile & Copilot Toggle */}
-        <div className="flex items-center gap-3 text-[11px] sm:gap-4">
-          <div className="hidden items-center gap-3 xl:flex">
-            <span className="text-[#757575]">{workspace?.name || state.settings.academyName}</span>
+        <div className="flex shrink-0 items-center gap-2.5 text-[11px] sm:gap-3.5">
+          <div className="hidden items-center gap-3 2xl:flex">
+            <span className="max-w-[140px] truncate text-[#757575]">
+              {workspace?.name || state.settings.academyName}
+            </span>
             <LiveKstClock />
             <span
-              className="inline-flex items-center gap-1.5 font-mono-tabular text-[#757575]"
+              className="inline-flex shrink-0 items-center gap-1.5 font-mono-tabular text-[#757575]"
               title={
                 cloudSync.bridgeOnline
                   ? `PC 카톡 발송 앱 연결됨 (${cloudSync.bridgeHostname || "Windows"})`

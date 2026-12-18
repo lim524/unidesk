@@ -42,6 +42,7 @@ body {
   font-family: "Inter", "Pretendard Variable", "Pretendard", -apple-system, BlinkMacSystemFont, "Noto Sans KR", sans-serif;
   -webkit-font-smoothing: antialiased;
   overflow-x: clip;
+  word-break: keep-all;
   font-feature-settings: "cv02", "cv03", "cv04", "cv11";
 }
 
@@ -108,7 +109,7 @@ body {
   animation: mathi-blink 1.2s steps(1) infinite;
 }
 
-/* Subtle custom scrollbars */
+/* Subtle custom scrollbars — Mathi */
 ::-webkit-scrollbar {
   width: 5px;
   height: 5px;
