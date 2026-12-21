@@ -13,12 +13,16 @@ import {
   Plus,
   Printer,
   RefreshCw,
+  RotateCcw,
   Save,
   ScanText,
+  Sparkles,
   Trash2,
   Upload,
+  Wand2,
 } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
+import { useAuth } from "@/core/auth/AuthProvider";
 import { authFetch } from "@/core/auth/auth-fetch";
 import type { MathProblemItem } from "@/core/types";
 import {
@@ -36,7 +40,7 @@ import {
   type ExamProblem,
   type ExamTable,
 } from "@/domains/typing/typing-model";
-import { cropFigure, paddedFigureBox, readSource, type SourcePage } from "@/domains/typing/typing-upload";
+import { cleanFigureCanvas, cropFigure, paddedFigureBox, readSource, type SourcePage } from "@/domains/typing/typing-upload";
 import {
   extractExamProblemsFromDocument,
   isDocxFile,
@@ -296,6 +300,7 @@ const createEmptyDoc = (): ExamDocument => ({ title: "", perPage: 4, problems: [
 
 export default function TypingStudioWorkspace() {
   const { state, addProblemsDirect } = useUnidesk();
+  const { syncPointsBalance } = useAuth();
   const brandLabel = state.settings.academyName || "UNIDESK";
 
   const [doc, setDoc] = useState<ExamDocument>(createEmptyDoc);
@@ -315,6 +320,9 @@ export default function TypingStudioWorkspace() {
   const [busy, setBusy] = useState("");
   const [message, setMessage] = useState("");
   const [error, setError] = useState("");
+  const [figureBackup, setFigureBackup] = useState<
+    Record<string, { figure?: string; choiceFigures?: ExamProblem["choiceFigures"] }> | null
+  >(null);
   const [savedDocs, setSavedDocs] = useState<SavedTypingDoc[]>([]);
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -327,6 +335,10 @@ export default function TypingStudioWorkspace() {
   const mounted = useRef(true);
 
   const currentSource = sources.find(s => s.id === sourceId) ?? sources[0];
+  const totalFigures = doc.problems.reduce(
+    (sum, p) => sum + (p.figure ? 1 : 0) + (p.choiceFigures?.filter(f => Boolean(f.figure)).length ?? 0),
+    0
+  );
 
   function change(fn: (current: ExamDocument) => ExamDocument) {
     setDoc(fn);
@@ -524,6 +536,7 @@ export default function TypingStudioWorkspace() {
     setDoc(cleanDocument(found.document));
     setActiveDocId(found.id);
     setSources([]);
+    setFigureBackup(null);
     setDirty(false);
     setTab("edit");
     setMessage(`'${found.title}' 시험지를 불러왔습니다.`);
@@ -663,6 +676,207 @@ export default function TypingStudioWorkspace() {
     }
   }
 
+  function collectFigureTargets() {
+    const targets: Array<{
+      problemId: string;
+      problemNumber: string;
+      choiceIndex?: number;
+      image: string;
+      context: string;
+      label: string;
+    }> = [];
+    for (const p of doc.problems) {
+      if (p.figure) {
+        targets.push({
+          problemId: p.id,
+          problemNumber: p.number,
+          image: p.figure,
+          context: [p.question, p.boxContent].filter(Boolean).join("\n"),
+          label: `${p.number}번 그림`,
+        });
+      }
+      p.choiceFigures?.forEach((cf, idx) => {
+        if (cf.figure) {
+          targets.push({
+            problemId: p.id,
+            problemNumber: p.number,
+            choiceIndex: idx,
+            image: cf.figure,
+            context: [p.question, p.choices[idx]].filter(Boolean).join("\n"),
+            label: `${p.number}번 ${choiceLabels[idx] ?? idx + 1} 그림`,
+          });
+        }
+      });
+    }
+    return targets;
+  }
+
+  function snapshotFigures() {
+    const snap: Record<string, { figure?: string; choiceFigures?: ExamProblem["choiceFigures"] }> = {};
+    for (const p of doc.problems) {
+      snap[p.id] = {
+        figure: p.figure,
+        choiceFigures: p.choiceFigures ? p.choiceFigures.map(cf => ({ ...cf })) : undefined,
+      };
+    }
+    setFigureBackup(snap);
+  }
+
+  function revertBatchFigures() {
+    if (!figureBackup) return;
+    change(d => ({
+      ...d,
+      problems: d.problems.map(p => {
+        const prev = figureBackup[p.id];
+        return prev ? { ...p, figure: prev.figure, choiceFigures: prev.choiceFigures } : p;
+      }),
+    }));
+    setFigureBackup(null);
+    setMessage("일괄 보정 이전 원본 그림으로 되돌렸습니다.");
+  }
+
+  function applyFigureResult(problemId: string, choiceIndex: number | undefined, nextImage: string) {
+    change(d => ({
+      ...d,
+      problems: d.problems.map(p => {
+        if (p.id !== problemId) return p;
+        if (choiceIndex === undefined) {
+          return { ...p, figure: nextImage };
+        }
+        return {
+          ...p,
+          choiceFigures: p.choiceFigures?.map((cf, idx) =>
+            idx === choiceIndex ? { ...cf, figure: nextImage } : cf
+          ),
+        };
+      }),
+    }));
+  }
+
+  async function batchCleanAllFigures() {
+    const targets = collectFigureTargets();
+    if (!targets.length) {
+      setError("정리할 그림이 없습니다.");
+      return;
+    }
+    snapshotFigures();
+    setError("");
+    setMessage("");
+    let okCount = 0;
+    let failCount = 0;
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        if (!mounted.current) break;
+        const item = targets[i];
+        setBusy(`${i + 1}/${targets.length} 그림 배경 정리 중… (${item.label})`);
+        try {
+          const cleaned = await cleanFigureCanvas(item.image);
+          if (!mounted.current) break;
+          applyFigureResult(item.problemId, item.choiceIndex, cleaned);
+          okCount++;
+        } catch {
+          failCount++;
+        }
+      }
+      if (mounted.current) {
+        setMessage(
+          `총 ${okCount}개 그림의 배경·대비를 즉시 정리했습니다 (0P).${
+            failCount ? ` (${failCount}개는 원본 유지)` : ""
+          } 마음에 들지 않으면 '보정 되돌리기'로 복구할 수 있습니다.`
+        );
+      }
+    } finally {
+      if (mounted.current) setBusy("");
+    }
+  }
+
+  async function batchEnhanceAllFigures(mode: "clean" | "redraw") {
+    const targets = collectFigureTargets();
+    if (!targets.length) {
+      setError("AI로 보정할 그림이 없습니다.");
+      return;
+    }
+    const modeLabel = mode === "redraw" ? "AI 새로 그리기" : "AI 깔끔 복원";
+    if (
+      !confirm(
+        `문서 내 그림 ${targets.length}개를 한꺼번에 [${modeLabel}] 할까요?\n예상 차감: ${
+          targets.length * 5
+        }P (그림당 5P · 각 10~20초 소요)\n※ 실행 후 '보정 되돌리기'로 원본 복구 가능`
+      )
+    ) {
+      return;
+    }
+    snapshotFigures();
+    setError("");
+    setMessage("");
+    stop.current = false;
+    let okCount = 0;
+    let failCount = 0;
+    let stoppedEarly = false;
+    let fatalError = "";
+    try {
+      for (let i = 0; i < targets.length; i++) {
+        if (stop.current || !mounted.current) {
+          stoppedEarly = true;
+          break;
+        }
+        const item = targets[i];
+        setBusy(`${i + 1}/${targets.length} ${modeLabel} 진행 중… (${item.label})`);
+        try {
+          const res = await authFetch("/api/typing/enhance-figure", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            body: JSON.stringify({
+              image: item.image,
+              mode,
+              problemContext: item.context || undefined,
+            }),
+            signal: AbortSignal.timeout(65_000),
+          });
+          const data = (await res.json().catch(() => ({}))) as {
+            image?: string;
+            pointsBalance?: number;
+            error?: string;
+          };
+          if (typeof data.pointsBalance === "number") {
+            syncPointsBalance(data.pointsBalance);
+          }
+          if (!res.ok || !data.image) {
+            const errMsg = data.error || `HTTP ${res.status}`;
+            if (res.status === 401 || res.status === 402 || res.status === 403 || res.status === 503) {
+              fatalError = errMsg;
+              break;
+            }
+            failCount++;
+            continue;
+          }
+          if (!mounted.current) break;
+          applyFigureResult(item.problemId, item.choiceIndex, data.image);
+          okCount++;
+        } catch {
+          failCount++;
+        }
+      }
+      if (mounted.current) {
+        if (fatalError) {
+          setError(`${fatalError}${okCount ? ` (이전 ${okCount}개 그림은 반영됨)` : ""}`);
+        } else {
+          const suffix = [
+            failCount ? `${failCount}개 실패·원본 유지` : "",
+            stoppedEarly ? "중간 중지됨" : "",
+          ]
+            .filter(Boolean)
+            .join(", ");
+          setMessage(
+            `${modeLabel} 완료: ${okCount}/${targets.length}개 그림 반영.${suffix ? ` (${suffix})` : ""} 기호·수치를 확인해 주세요.`
+          );
+        }
+      }
+    } finally {
+      if (mounted.current) setBusy("");
+    }
+  }
+
   async function exportFile(format: "docx" | "hwpx" | "json") {
     if (!doc.problems.length) return;
     if (format !== "json" && oversized.length) {
@@ -723,6 +937,7 @@ export default function TypingStudioWorkspace() {
       }));
       if (dirty && !confirm("작성 중인 내용을 편집본으로 바꿀까요?")) return;
       setActiveDocId(null);
+      setFigureBackup(null);
       change(() => ({
         title: typeof data.title === "string" ? data.title.slice(0, 150) : "",
         perPage: [2, 4, 6].includes(data.perPage) ? data.perPage : 4,
@@ -930,7 +1145,7 @@ export default function TypingStudioWorkspace() {
             {busy && <Loader2 size={13} className="animate-spin text-accent" />}
             <span>{busy || error || message}</span>
           </div>
-          {busy.includes("인식 중") && (
+          {(busy.includes("인식 중") || busy.includes("진행 중")) && (
             <button
               type="button"
               onClick={() => {
@@ -938,7 +1153,7 @@ export default function TypingStudioWorkspace() {
               }}
               className="font-mono-tabular text-[11px] font-semibold text-accent underline underline-offset-4"
             >
-              현재 페이지 후 중지
+              {busy.includes("인식 중") ? "현재 페이지 후 중지" : "현재 그림 후 중지"}
             </button>
           )}
         </div>
@@ -1215,6 +1430,52 @@ export default function TypingStudioWorkspace() {
                     모든 문항에 적용
                   </button>
                 </section>
+
+                {/* Bulk Figure AI Restore / Redraw */}
+                {totalFigures > 0 && (
+                  <section className="space-y-2.5 border border-[#E8E8E8] bg-[#FAFAFA] p-3.5">
+                    <div className="flex items-center justify-between gap-2">
+                      <span className="font-mono-tabular text-[10px] font-semibold text-black">
+                        BULK FIGURE AI ({totalFigures}개 그림)
+                      </span>
+                      {figureBackup && (
+                        <button
+                          type="button"
+                          onClick={revertBatchFigures}
+                          className="inline-flex items-center gap-1 font-mono-tabular text-[10px] font-semibold text-accent underline underline-offset-4"
+                        >
+                          <RotateCcw size={10} /> 보정 되돌리기
+                        </button>
+                      )}
+                    </div>
+                    <p className="text-[11px] leading-relaxed text-[#757575]">
+                      문서 안의 모든 문항·선지 그림을 한꺼번에 정리하거나 나노바나나 AI로 인쇄체 복원/재작도합니다.
+                    </p>
+                    <div className="flex flex-wrap gap-1.5">
+                      <button
+                        type="button"
+                        onClick={() => void batchEnhanceAllFigures("redraw")}
+                        className="inline-flex items-center gap-1 bg-black px-2.5 py-1.5 font-mono-tabular text-[10px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
+                      >
+                        <Sparkles size={11} /> 전체 AI 다시 그리기 ({totalFigures * 5}P)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void batchEnhanceAllFigures("clean")}
+                        className="inline-flex items-center gap-1 border border-black bg-white px-2.5 py-1.5 font-mono-tabular text-[10px] font-medium text-black transition-colors hover:bg-black hover:text-white"
+                      >
+                        <Sparkles size={11} /> 전체 AI 깔끔 복원 ({totalFigures * 5}P)
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => void batchCleanAllFigures()}
+                        className="inline-flex items-center gap-1 border border-[#D1D1D1] bg-white px-2.5 py-1.5 font-mono-tabular text-[10px] text-[#555555] transition-colors hover:border-black hover:text-black"
+                      >
+                        <Wand2 size={11} /> 배경 일괄 정리 (0P)
+                      </button>
+                    </div>
+                  </section>
+                )}
 
                 {!doc.problems.length && (
                   <p className="py-6 text-center text-xs text-[#A9A9A9]">
@@ -1581,7 +1842,49 @@ export default function TypingStudioWorkspace() {
               </span>
             </div>
 
-            <div className="flex flex-wrap items-center gap-3 text-xs">
+            <div className="flex flex-wrap items-center gap-2 text-xs">
+              {totalFigures > 0 && (
+                <div className="flex flex-wrap items-center gap-1.5 border-r border-[#E8E8E8] pr-2.5">
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    onClick={() => void batchEnhanceAllFigures("redraw")}
+                    title={`문서 내 그림 ${totalFigures}개를 나노바나나 AI로 한꺼번에 인쇄체 재작도 (${totalFigures * 5}P)`}
+                    className="inline-flex items-center gap-1 bg-black px-2.5 py-1 font-mono-tabular text-[10px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-40"
+                  >
+                    <Sparkles size={11} /> 전체 그림 AI 다시 그리기 ({totalFigures})
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    onClick={() => void batchEnhanceAllFigures("clean")}
+                    title={`문서 내 그림 ${totalFigures}개의 손글씨·그림자만 AI로 일괄 제거 (${totalFigures * 5}P)`}
+                    className="inline-flex items-center gap-1 border border-black bg-white px-2.5 py-1 font-mono-tabular text-[10px] font-medium text-black transition-colors hover:bg-black hover:text-white disabled:opacity-40"
+                  >
+                    <Sparkles size={11} /> 일괄 복원
+                  </button>
+                  <button
+                    type="button"
+                    disabled={!!busy}
+                    onClick={() => void batchCleanAllFigures()}
+                    title="API 비용 없이 모든 그림의 회색 배경·그림자를 흰색으로 즉시 정리 (0P)"
+                    className="inline-flex items-center gap-1 border border-[#D1D1D1] bg-white px-2 py-1 font-mono-tabular text-[10px] text-[#555555] transition-colors hover:border-black hover:text-black disabled:opacity-40"
+                  >
+                    <Wand2 size={11} /> 배경 정리 (0P)
+                  </button>
+                  {figureBackup && (
+                    <button
+                      type="button"
+                      disabled={!!busy}
+                      onClick={revertBatchFigures}
+                      className="inline-flex items-center gap-1 font-mono-tabular text-[10px] font-semibold text-accent underline underline-offset-4 disabled:opacity-40"
+                    >
+                      <RotateCcw size={10} /> 되돌리기
+                    </button>
+                  )}
+                </div>
+              )}
+
               <label className="flex items-center gap-2">
                 <span className="font-mono-tabular text-[10px] text-[#A9A9A9]">PER PAGE</span>
                 <select
@@ -1640,6 +1943,7 @@ export default function TypingStudioWorkspace() {
                 setActiveDocId(null);
                 setDoc(createEmptyDoc());
                 setSources([]);
+                setFigureBackup(null);
                 setDirty(false);
                 setMessage("");
               }}
