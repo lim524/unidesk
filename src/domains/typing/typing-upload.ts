@@ -61,3 +61,69 @@ export async function cropFigure(image: string, box: FigureBox): Promise<string>
     return canvas.toDataURL("image/png");
   } finally { bitmap.close(); }
 }
+
+/**
+ * Zero-cost local browser canvas cleanup for photographed/scanned exam figures:
+ * normalizes gray/tinted paper backgrounds to pure white (#FFFFFF) while preserving
+ * crisp black ink lines and intentional gray shaded areas.
+ */
+export async function cleanFigureCanvas(image: string): Promise<string> {
+  if (!/^data:image\/(jpeg|png|webp);base64,/.test(image)) {
+    throw new Error("올바른 그림 이미지가 필요합니다.");
+  }
+  const bitmap = await createImageBitmap(await (await fetch(image)).blob());
+  try {
+    const canvas = document.createElement("canvas");
+    canvas.width = bitmap.width;
+    canvas.height = bitmap.height;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) throw new Error("캔버스를 초기화하지 못했습니다.");
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.drawImage(bitmap, 0, 0);
+
+    const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
+    const data = imgData.data;
+    const hist = new Uint32Array(256);
+    const totalPixels = canvas.width * canvas.height;
+
+    for (let i = 0; i < data.length; i += 4) {
+      const luma = Math.round(0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2]);
+      hist[luma]++;
+    }
+
+    const percentile = (ratio: number) => {
+      const target = totalPixels * ratio;
+      let acc = 0;
+      for (let v = 0; v < 256; v++) {
+        acc += hist[v];
+        if (acc >= target) return v;
+      }
+      return 255;
+    };
+
+    const bgLuma = Math.max(155, Math.min(245, percentile(0.86)));
+    const inkLuma = Math.max(0, Math.min(95, percentile(0.04)));
+    const whitePoint = Math.max(145, bgLuma - 12);
+    const blackPoint = Math.min(whitePoint - 40, Math.max(20, inkLuma + 12));
+    const span = Math.max(1, whitePoint - blackPoint);
+
+    for (let i = 0; i < data.length; i += 4) {
+      const luma = 0.299 * data[i] + 0.587 * data[i + 1] + 0.114 * data[i + 2];
+      let t = (luma - blackPoint) / span;
+      if (t <= 0) t = 0;
+      else if (t >= 0.88) t = 1;
+      else t = Math.pow(t / 0.88, 0.9);
+      const out = Math.round(t * 255);
+      data[i] = out;
+      data[i + 1] = out;
+      data[i + 2] = out;
+      data[i + 3] = 255;
+    }
+
+    ctx.putImageData(imgData, 0, 0);
+    return canvas.toDataURL("image/png");
+  } finally {
+    bitmap.close();
+  }
+}

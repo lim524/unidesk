@@ -307,6 +307,7 @@ export default function TypingStudioWorkspace() {
     label: string;
     value: string;
     image: boolean;
+    problemContext?: string;
   } | null>(null);
   const [sources, setSources] = useState<SourcePage[]>([]);
   const [sourceId, setSourceId] = useState("");
@@ -365,6 +366,7 @@ export default function TypingStudioWorkspace() {
       label: node!.dataset.previewLabel ?? "내용",
       value: value ?? "",
       image: kind === "figure" || kind === "choiceFigure",
+      problemContext: [problem.question, problem.boxContent].filter(Boolean).join("\n"),
     });
   }
 
@@ -1485,6 +1487,19 @@ export default function TypingStudioWorkspace() {
                       onSources={pages => setSources(prev => [...prev, ...pages].slice(-30))}
                       onChange={patch => update(p.id, patch)}
                       onError={setError}
+                      onOpenAiEdit={
+                        p.figure
+                          ? () =>
+                              setPreviewEdit({
+                                id: p.id,
+                                field: "figure",
+                                label: `문항 ${p.number} 그림`,
+                                value: p.figure!,
+                                image: true,
+                                problemContext: [p.question, p.boxContent].filter(Boolean).join("\n"),
+                              })
+                          : undefined
+                      }
                     />
 
                     {/* Per-choice Figure Editor */}
@@ -1529,6 +1544,19 @@ export default function TypingStudioWorkspace() {
                                 });
                               }}
                               onError={setError}
+                              onOpenAiEdit={
+                                p.choiceFigures?.[index]?.figure
+                                  ? () =>
+                                      setPreviewEdit({
+                                        id: p.id,
+                                        field: `choiceFigure:${index}`,
+                                        label: `${p.number}번 ${choiceLabels[index]} 선지 그림`,
+                                        value: p.choiceFigures![index].figure!,
+                                        image: true,
+                                        problemContext: [p.question, p.choices[index]].filter(Boolean).join("\n"),
+                                      })
+                                  : undefined
+                              }
                             />
                           </div>
                         ))}
@@ -1726,6 +1754,7 @@ export default function TypingStudioWorkspace() {
           value={previewEdit.value}
           image={previewEdit.image}
           required={previewEdit.field === "question"}
+          problemContext={previewEdit.problemContext}
           onSave={savePreviewEdit}
           onClose={() => setPreviewEdit(null)}
         />

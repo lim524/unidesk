@@ -28,9 +28,10 @@ export function getModelChain(task: ModelTaskType): string[] {
   if (task === "visual_generate") {
     return [
       ...(visualEnv ? [visualEnv] : []),
-      "nano-banana-3",
+      "gemini-3.1-flash-image-preview",
+      "gemini-3-pro-image-preview",
+      "gemini-2.5-flash-image",
       "gemini-2.5-flash-image-preview",
-      "imagen-3.0-generate-002",
     ].filter((m, i, a) => Boolean(m) && a.indexOf(m) === i);
   }
 
@@ -231,4 +232,129 @@ export async function callNanoBananaVisual(params: {
   }
 
   return { ok: false, modelUsed: `${chain[0]} (local-visual)` };
+}
+
+export type FigureRestoreMode = "clean" | "redraw";
+
+/**
+ * Restores or cleanly redraws a cropped exam diagram/figure using Nano Banana (Gemini native image models).
+ * Unlike `callNanoBananaVisual`, this preserves printed math labels, coordinates, and symbols while
+ * removing handwriting, shadows, paper creases, and scan noise.
+ */
+export async function callNanoBananaFigureRestore(params: {
+  imageBase64: string;
+  mimeType: string;
+  mode?: FigureRestoreMode;
+  instruction?: string;
+  problemContext?: string;
+}): Promise<{ ok: boolean; imageDataUrl?: string; modelUsed: string; error?: string }> {
+  const key = process.env.GEMINI_API_KEY?.trim();
+  const chain = getModelChain("visual_generate");
+  if (!key) {
+    return {
+      ok: false,
+      modelUsed: `${chain[0]} (no-key)`,
+      error: "GEMINI_API_KEY 환경변수가 설정되어 있지 않습니다.",
+    };
+  }
+
+  const mode: FigureRestoreMode = params.mode === "redraw" ? "redraw" : "clean";
+  const cleanBase64 = params.imageBase64.replace(/^data:[^;]+;base64,/, "");
+  const contextNote = params.problemContext?.trim()
+    ? `\nReference problem text (use ONLY to disambiguate blurry printed labels inside the diagram; do NOT add problem sentences into the image): ${params.problemContext.trim().slice(0, 800)}`
+    : "";
+  const extraNote = params.instruction?.trim()
+    ? `\nAdditional user request: ${params.instruction.trim().slice(0, 300)}`
+    : "";
+
+  const baseRules =
+    mode === "redraw"
+      ? `Redraw this Korean math/science exam figure from scratch as a crisp, publication-grade black-and-white vector-style exam diagram.`
+      : `Restore and clean this cropped Korean math/science exam figure into a crisp, publication-grade black-and-white print diagram while keeping exact original geometry and proportions.`;
+
+  const prompt = `${baseRules}
+Strict requirements:
+1. Pure flat white (#FFFFFF) background with zero paper texture, shadows, creases, camera tilt, or bleed-through.
+2. Crisp, uniform black (#000000) lines, curves, axes, arrows, dashed lines, right-angle marks, and light neutral gray shading only where the original diagram is shaded.
+3. COMPLETELY REMOVE all handwritten pencil/pen notes, student calculations, circled answers, checkmarks, red/blue grading marks, and smudges.
+4. FAITHFULLY PRESERVE every printed mathematical label, letter (A, B, C, O, P, x, y, etc.), number, angle, coordinate, and curve/line intersection exactly as printed in the original figure. Use clean textbook serif/italic math typography.
+5. Output ONLY the clean diagram itself with tight, balanced white margins. Do NOT add question numbers, captions, borders, or extra text not present in the original figure.${contextNote}${extraNote}`;
+
+  const parts: Array<Record<string, unknown>> = [
+    { text: prompt },
+    {
+      inlineData: {
+        data: cleanBase64,
+        mimeType: params.mimeType || "image/png",
+      },
+    },
+  ];
+
+  let lastError = "이미지 생성 모델 호출에 실패했습니다.";
+  for (const model of chain) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": key,
+          },
+          signal: AbortSignal.timeout(45_000),
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: {
+              responseModalities: ["IMAGE", "TEXT"],
+              temperature: mode === "clean" ? 0.15 : 0.3,
+            },
+          }),
+        }
+      );
+
+      if (!res.ok) {
+        const upstream = (await res.json().catch(() => null)) as {
+          error?: { message?: string; status?: string };
+        } | null;
+        const msg = upstream?.error?.message || `HTTP ${res.status}`;
+        lastError = `${model}: ${msg}`;
+        if (res.status === 401 || res.status === 403) {
+          return {
+            ok: false,
+            modelUsed: model,
+            error: "Gemini API 키 인증 또는 이미지 생성 모델 권한을 확인해 주세요.",
+          };
+        }
+        continue;
+      }
+
+      const data = (await res.json()) as {
+        candidates?: Array<{
+          content?: {
+            parts?: Array<{
+              inlineData?: { data?: string; mimeType?: string };
+            }>;
+          };
+        }>;
+      };
+      const imgPart = data?.candidates?.[0]?.content?.parts?.find(p => p.inlineData?.data);
+      if (imgPart?.inlineData?.data) {
+        const mime = imgPart.inlineData.mimeType || "image/png";
+        return {
+          ok: true,
+          imageDataUrl: `data:${mime};base64,${imgPart.inlineData.data}`,
+          modelUsed: model,
+        };
+      }
+      lastError = `${model}: 이미지 응답이 비어 있습니다.`;
+    } catch (err) {
+      lastError = err instanceof Error ? `${model}: ${err.message}` : `${model}: 요청 시간 초과`;
+    }
+  }
+
+  return {
+    ok: false,
+    modelUsed: chain[0] || "gemini-3.1-flash-image-preview",
+    error: lastError,
+  };
 }

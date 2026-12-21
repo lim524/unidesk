@@ -2,7 +2,7 @@
 /* eslint-disable @next/next/no-img-element */
 
 import { useRef, useState, type PointerEvent } from "react";
-import { Crop, ImagePlus, Trash2, Upload, X } from "lucide-react";
+import { Crop, ImagePlus, Sparkles, Trash2, Upload, X } from "lucide-react";
 import { cropFigure, imageData, readSource, type SourcePage } from "@/domains/typing/typing-upload";
 import type { ExamProblem, FigureBox } from "@/domains/typing/typing-model";
 
@@ -12,12 +12,14 @@ export default function TypingFigureEditor({
   onSources,
   onChange,
   onError,
+  onOpenAiEdit,
 }: {
   problem: ExamProblem;
   sources: SourcePage[];
   onSources: (pages: SourcePage[]) => void;
   onChange: (patch: Partial<ExamProblem>) => void;
   onError: (message: string) => void;
+  onOpenAiEdit?: () => void;
 }) {
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -128,23 +130,35 @@ export default function TypingFigureEditor({
       </div>
 
       {problem.figure && (
-        <div className="flex items-center justify-between gap-2 border border-[#E8E8E8] bg-[#FAFAFA] p-2">
+        <div className="flex flex-wrap items-center justify-between gap-2 border border-[#E8E8E8] bg-[#FAFAFA] p-2">
           <img
             src={problem.figure}
             alt={`${problem.number}번 첨부 그림 미리보기`}
-            className="max-h-24 max-w-[75%] object-contain"
+            className="max-h-24 max-w-[60%] object-contain"
           />
-          <button
-            type="button"
-            disabled={busy}
-            onClick={() => {
-              onChange({ figure: undefined, figureBox: undefined, figureSourceId: undefined });
-              setOpen(false);
-            }}
-            className="inline-flex items-center gap-1 text-[11px] text-[#757575] transition-colors hover:text-[#B91C1C]"
-          >
-            <Trash2 size={11} /> 삭제
-          </button>
+          <div className="flex items-center gap-2">
+            {onOpenAiEdit && (
+              <button
+                type="button"
+                disabled={busy}
+                onClick={onOpenAiEdit}
+                className="inline-flex items-center gap-1 border border-black bg-white px-2.5 py-1 text-[11px] font-medium text-black transition-colors hover:bg-black hover:text-white disabled:opacity-40"
+              >
+                <Sparkles size={11} /> AI 보정·편집
+              </button>
+            )}
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => {
+                onChange({ figure: undefined, figureBox: undefined, figureSourceId: undefined });
+                setOpen(false);
+              }}
+              className="inline-flex items-center gap-1 text-[11px] text-[#757575] transition-colors hover:text-[#B91C1C]"
+            >
+              <Trash2 size={11} /> 삭제
+            </button>
+          </div>
         </div>
       )}
 
