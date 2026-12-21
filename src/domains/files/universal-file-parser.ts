@@ -97,16 +97,69 @@ export function hancomScriptToLatex(raw: string): string {
   let s = String(raw || "").trim();
   if (!s) return "";
 
-  // Convert nested `{a} over {b}` -> `\frac{a}{b}` iteratively
-  for (let i = 0; i < 6; i++) {
-    const next = s.replace(/\{([^{}]+)\}\s+over\s+\{([^{}]+)\}/gi, "\\frac{$1}{$2}");
-    if (next === s) break;
-    s = next;
+  // Helper: replace `{A} over {B}` supporting arbitrarily nested braces inside A and B
+  const findGroupEnd = (str: string, openIdx: number): number => {
+    let depth = 0;
+    for (let i = openIdx; i < str.length; i++) {
+      if (str[i] === "{") depth++;
+      else if (str[i] === "}") {
+        depth--;
+        if (depth === 0) return i;
+      }
+    }
+    return -1;
+  };
+  const findGroupStart = (str: string, closeIdx: number): number => {
+    let depth = 0;
+    for (let i = closeIdx; i >= 0; i--) {
+      if (str[i] === "}") depth++;
+      else if (str[i] === "{") {
+        depth--;
+        if (depth === 0) return i;
+      }
+    }
+    return -1;
+  };
+
+  for (let pass = 0; pass < 8; pass++) {
+    const m = /\}\s+over\s+\{/i.exec(s);
+    if (!m) break;
+    const leftClose = m.index;
+    const rightOpen = m.index + m[0].length - 1;
+    const leftOpen = findGroupStart(s, leftClose);
+    const rightClose = findGroupEnd(s, rightOpen);
+    if (leftOpen === -1 || rightClose === -1) break;
+    const num = s.slice(leftOpen + 1, leftClose).trim();
+    const den = s.slice(rightOpen + 1, rightClose).trim();
+    s = `${s.slice(0, leftOpen)}\\frac{${num}}{${den}}${s.slice(rightClose + 1)}`;
   }
+
   s = s.replace(/([A-Za-z0-9]+)\s+over\s+([A-Za-z0-9]+)/gi, "\\frac{$1}{$2}");
-  s = s.replace(/root\s+\{([^{}]+)\}\s+of\s+\{([^{}]+)\}/gi, "\\sqrt[$1]{$2}");
-  s = s.replace(/sqrt\s+\{([^{}]+)\}/gi, "\\sqrt{$1}");
-  s = s.replace(/\bleft\s*([(\[{|])/g, "\\left$1").replace(/\bright\s*([)\]}|])/g, "\\right$1");
+  s = s.replace(/\broot\s+\{([^{}]+)\}\s+of\s+\{([^{}]+)\}/gi, "\\sqrt[$1]{$2}");
+  s = s.replace(/\bsqrt\s*\{([^{}]+)\}/gi, "\\sqrt{$1}");
+  s = s.replace(/\bleft\s*([(\[{|])/gi, "\\left$1").replace(/\bright\s*([)\]}|])/gi, "\\right$1");
+
+  // Hancom accent / decoration commands (braced and bare forms), including arc/sector `arch`
+  const accentRules: Array<[string, (inner: string) => string]> = [
+    ["arch", inner => `\\overset{\\frown}{${inner}}`],
+    ["dyad", inner => `\\overleftrightarrow{${inner}}`],
+    ["vec", inner => `\\overrightarrow{${inner}}`],
+    ["bar", inner => `\\overline{${inner}}`],
+    ["hat", inner => `\\widehat{${inner}}`],
+    ["check", inner => `\\check{${inner}}`],
+    ["tilde", inner => `\\widetilde{${inner}}`],
+    ["dot", inner => `\\dot{${inner}}`],
+    ["ddot", inner => `\\ddot{${inner}}`],
+    ["under", inner => `\\underline{${inner}}`],
+    ["overbrace", inner => `\\overbrace{${inner}}`],
+    ["rm", inner => `\\mathrm{${inner}}`],
+  ];
+  for (const [cmd, format] of accentRules) {
+    const bracedRe = new RegExp(`(?<!\\\\)\\b${cmd}\\s*\\{([^{}]+)\\}`, "gi");
+    const bareRe = new RegExp(`(?<!\\\\)\\b${cmd}\\s+([A-Za-z0-9']{1,6})\\b`, "gi");
+    s = s.replace(bracedRe, (_, inner: string) => format(inner.trim()));
+    s = s.replace(bareRe, (_, inner: string) => format(inner.trim()));
+  }
 
   const tokenMap: Record<string, string> = {
     inf: "\\infty",
@@ -117,6 +170,7 @@ export function hancomScriptToLatex(raw: string): string {
     div: "\\div",
     cdot: "\\cdot",
     pm: "\\pm",
+    mp: "\\mp",
     sum: "\\sum",
     int: "\\int",
     lim: "\\lim",
@@ -128,20 +182,53 @@ export function hancomScriptToLatex(raw: string): string {
     alpha: "\\alpha",
     beta: "\\beta",
     gamma: "\\gamma",
+    delta: "\\delta",
     theta: "\\theta",
+    lambda: "\\lambda",
+    mu: "\\mu",
     pi: "\\pi",
+    rho: "\\rho",
     sigma: "\\sigma",
+    phi: "\\phi",
     omega: "\\omega",
     DELTA: "\\Delta",
+    THETA: "\\Theta",
+    PI: "\\Pi",
     SIGMA: "\\Sigma",
+    OMEGA: "\\Omega",
     DEG: "^{\\circ}",
+    deg: "^{\\circ}",
+    angle: "\\angle",
+    triangle: "\\triangle",
+    bot: "\\perp",
+    parallel: "\\parallel",
+    sim: "\\sim",
+    cong: "\\cong",
+    equiv: "\\equiv",
+    approx: "\\approx",
+    in: "\\in",
+    notin: "\\notin",
+    subset: "\\subset",
+    subseteq: "\\subseteq",
+    cup: "\\cup",
+    cap: "\\cap",
+    emptyset: "\\emptyset",
+    larrow: "\\leftarrow",
+    rarrow: "\\rightarrow",
+    RARROW: "\\Rightarrow",
+    LRARROW: "\\Leftrightarrow",
+    lbrace: "\\{",
+    rbrace: "\\}",
+    langle: "\\langle",
+    rangle: "\\rangle",
     cdots: "\\cdots",
     ldots: "\\ldots",
     therefore: "\\therefore",
+    because: "\\because",
   };
 
-  s = s.replace(/\+\-/g, "\\pm").replace(/\-\>/g, "\\to").replace(/<\->/g, "\\leftrightarrow");
-  s = s.replace(/\b([A-Za-z]+)\b/g, (_, word: string) => tokenMap[word] ?? word);
+  s = s.replace(/\+\-/g, "\\pm").replace(/\-\+/g, "\\mp").replace(/\-\>/g, "\\to").replace(/<\->/g, "\\leftrightarrow");
+  s = s.replace(/(?<!\\)\b([A-Za-z]+)\b/g, (_, word: string) => tokenMap[word] ?? word);
   s = s.replace(/`/g, " ").replace(/\s{2,}/g, " ").trim();
   return s;
 }

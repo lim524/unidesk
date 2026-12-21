@@ -358,3 +358,154 @@ Strict requirements:
     error: lastError,
   };
 }
+
+/**
+ * Ultra-low-cost (~2-5 KRW) math/science figure vectorization using standard Gemini vision models.
+ * Outputs a clean black-and-white publication-grade inline SVG that the client rasterizes into
+ * high-DPI PNG for seamless preview, PDF print, Word (.docx), and Hangul (.hwpx) export.
+ */
+export async function callVisionSvgRedraw(params: {
+  imageBase64: string;
+  mimeType: string;
+  instruction?: string;
+  problemContext?: string;
+}): Promise<{ ok: boolean; svg?: string; modelUsed: string; error?: string }> {
+  const key = process.env.GEMINI_API_KEY?.trim();
+  const fastEnv = process.env.GEMINI_4_FAST_MODEL?.trim();
+  const chain = [
+    ...(fastEnv ? [fastEnv] : []),
+    "gemini-2.5-flash",
+    "gemini-3.1-flash-lite",
+    "gemini-2.0-flash",
+  ].filter((m, i, a) => Boolean(m) && a.indexOf(m) === i);
+
+  if (!key) {
+    return {
+      ok: false,
+      modelUsed: `${chain[0]} (no-key)`,
+      error: "GEMINI_API_KEY 환경변수가 설정되어 있지 않습니다.",
+    };
+  }
+
+  const cleanBase64 = params.imageBase64.replace(/^data:[^;]+;base64,/, "");
+  const contextNote = params.problemContext?.trim()
+    ? `\nReference problem text (use ONLY to disambiguate blurry printed symbols; do NOT write problem sentences into the SVG): ${params.problemContext.trim().slice(0, 800)}`
+    : "";
+  const extraNote = params.instruction?.trim()
+    ? `\nAdditional user request: ${params.instruction.trim().slice(0, 300)}`
+    : "";
+
+  const prompt = `Redraw this cropped Korean math/science exam figure as a clean, publication-grade black-and-white SVG diagram.
+Strict rules:
+1. Return ONLY JSON: {"svg":"<svg xmlns=\\"http://www.w3.org/2000/svg\\" viewBox=\\"0 0 W H\\" width=\\"W\\" height=\\"H\\">...</svg>"}.
+2. Match the original diagram's aspect ratio (e.g., W around 360~480, H proportional) with generous white margin so NO label, arrow, or curve clips at the edges.
+3. First element inside <svg> MUST be <rect width="100%" height="100%" fill="#ffffff"/>.
+4. Draw crisp #000000 lines/curves/shapes (stroke-width 1.5~2), use <defs><marker> for axis arrows, stroke-dasharray for dashed auxiliary lines, and light gray (#e5e7eb or diagonal hatch pattern) ONLY where the original figure is shaded.
+5. COMPLETELY IGNORE and OMIT all student handwriting, pencil scribbles, red/blue grading marks, circles, checkmarks, shadows, and paper artifacts.
+6. FAITHFULLY PRESERVE every printed vertex label (A, B, C, O, P, Q, H, x, y, etc.), number, fraction, angle mark, right-angle square, and tick mark in the exact relative position. Use font-family="'Times New Roman', Georgia, serif" (font-style="italic" for single-letter math variables, normal for numbers and Korean).
+7. Do NOT use external fonts, <image>, <foreignObject>, or scripts. Pure standalone SVG primitives and <text> only.${contextNote}${extraNote}`;
+
+  const parts: Array<Record<string, unknown>> = [
+    { text: prompt },
+    {
+      inlineData: {
+        data: cleanBase64,
+        mimeType: params.mimeType || "image/png",
+      },
+    },
+  ];
+
+  let lastError = "AI 벡터(SVG) 재작도에 실패했습니다.";
+  for (const model of chain) {
+    try {
+      const res = await fetch(
+        `https://generativelanguage.googleapis.com/v1beta/models/${model}:generateContent`,
+        {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            "x-goog-api-key": key,
+          },
+          signal: AbortSignal.timeout(35_000),
+          body: JSON.stringify({
+            contents: [{ parts }],
+            generationConfig: {
+              temperature: 0.1,
+              maxOutputTokens: 8192,
+              responseMimeType: "application/json",
+            },
+          }),
+        }
+      );
+
+      if (!res.ok) {
+        const upstream = (await res.json().catch(() => null)) as { error?: { message?: string } } | null;
+        lastError = `${model}: ${upstream?.error?.message || `HTTP ${res.status}`}`;
+        if (res.status === 401 || res.status === 403) {
+          return {
+            ok: false,
+            modelUsed: model,
+            error: "Gemini API 키 인증 또는 모델 권한을 확인해 주세요.",
+          };
+        }
+        continue;
+      }
+
+      const payload = (await res.json()) as {
+        candidates?: Array<{
+          content?: { parts?: Array<{ thought?: boolean; text?: string }> };
+        }>;
+      };
+      const rawText = payload?.candidates?.[0]?.content?.parts
+        ?.filter(p => !p.thought)
+        .map(p => p.text ?? "")
+        .join("")
+        .trim();
+
+      if (!rawText) {
+        lastError = `${model}: 응답이 비어 있습니다.`;
+        continue;
+      }
+
+      const cleaned = rawText
+        .replace(/^```(?:json)?\s*/i, "")
+        .replace(/\s*```$/i, "")
+        .trim();
+      let svgCandidate = "";
+      try {
+        const start = cleaned.indexOf("{");
+        const end = cleaned.lastIndexOf("}");
+        const parsed = JSON.parse(start !== -1 && end > start ? cleaned.slice(start, end + 1) : cleaned) as {
+          svg?: unknown;
+        };
+        if (typeof parsed.svg === "string") svgCandidate = parsed.svg;
+      } catch {
+        // Fallback if model returned raw <svg>
+        const m = cleaned.match(/<svg[\s\S]*<\/svg>/i);
+        if (m) svgCandidate = m[0];
+      }
+
+      const svgMatch = svgCandidate.match(/<svg[\s\S]*<\/svg>/i);
+      if (svgMatch) {
+        const safeSvg = svgMatch[0]
+          .replace(/<script[\s\S]*?<\/script>/gi, "")
+          .replace(/\son[a-z]+\s*=\s*(?:"[^"]*"|'[^']*'|[^\s>]+)/gi, "")
+          .replace(/javascript:/gi, "");
+        return {
+          ok: true,
+          svg: safeSvg,
+          modelUsed: model,
+        };
+      }
+      lastError = `${model}: 유효한 SVG 태그를 반환하지 않았습니다.`;
+    } catch (err) {
+      lastError = err instanceof Error ? `${model}: ${err.message}` : `${model}: 요청 시간 초과`;
+    }
+  }
+
+  return {
+    ok: false,
+    modelUsed: chain[0] || "gemini-2.5-flash",
+    error: lastError,
+  };
+}

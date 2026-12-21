@@ -10,6 +10,7 @@ import {
   FileText,
   FolderOpen,
   Loader2,
+  PenTool,
   Plus,
   Printer,
   RefreshCw,
@@ -20,6 +21,7 @@ import {
   Trash2,
   Upload,
   Wand2,
+  X,
 } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { useAuth } from "@/core/auth/AuthProvider";
@@ -40,7 +42,15 @@ import {
   type ExamProblem,
   type ExamTable,
 } from "@/domains/typing/typing-model";
-import { cleanFigureCanvas, cropFigure, paddedFigureBox, readSource, type SourcePage } from "@/domains/typing/typing-upload";
+import {
+  cleanFigureCanvas,
+  cropFigure,
+  ensurePngDataUrl,
+  paddedFigureBox,
+  readSource,
+  svgToHighResPng,
+  type SourcePage,
+} from "@/domains/typing/typing-upload";
 import {
   extractExamProblemsFromDocument,
   isDocxFile,
@@ -64,6 +74,13 @@ interface SavedTypingDoc {
 
 const DRAFT_KEY = "unidesk:typing:draft:v1";
 const SAVED_KEY = "unidesk:typing:saved:v1";
+const BATCH_AI_PROMPT_PRESETS = [
+  "손글씨·채점 표시 완전 제거",
+  "점·문자 라벨 또렷하게",
+  "빗금·음영 영역 유지",
+  "좌표축·화살표 선명하게",
+  "선 굵기를 얇고 깔끔하게",
+];
 
 function PaperTitle({ text }: { text: string }) {
   const ref = useRef<HTMLSpanElement>(null);
@@ -323,6 +340,12 @@ export default function TypingStudioWorkspace() {
   const [figureBackup, setFigureBackup] = useState<
     Record<string, { figure?: string; choiceFigures?: ExamProblem["choiceFigures"] }> | null
   >(null);
+  const [batchModalOpen, setBatchModalOpen] = useState(false);
+  const [batchMethod, setBatchMethod] = useState<"local" | "svg" | "nanobanana">("local");
+  const [batchRemoveColorMarks, setBatchRemoveColorMarks] = useState(true);
+  const [batchCleanStrength, setBatchCleanStrength] = useState(50);
+  const [batchNanoMode, setBatchNanoMode] = useState<"clean" | "redraw">("clean");
+  const [batchInstruction, setBatchInstruction] = useState("");
   const [savedDocs, setSavedDocs] = useState<SavedTypingDoc[]>([]);
   const [activeDocId, setActiveDocId] = useState<string | null>(null);
   const [dirty, setDirty] = useState(false);
@@ -753,12 +776,14 @@ export default function TypingStudioWorkspace() {
     }));
   }
 
-  async function batchCleanAllFigures() {
+  async function batchCleanAllFigures(options?: { removeColorMarks?: boolean; strength?: number }) {
     const targets = collectFigureTargets();
     if (!targets.length) {
       setError("정리할 그림이 없습니다.");
       return;
     }
+    const removeColorMarks = options?.removeColorMarks ?? batchRemoveColorMarks;
+    const strength = options?.strength ?? batchCleanStrength;
     snapshotFigures();
     setError("");
     setMessage("");
@@ -768,9 +793,9 @@ export default function TypingStudioWorkspace() {
       for (let i = 0; i < targets.length; i++) {
         if (!mounted.current) break;
         const item = targets[i];
-        setBusy(`${i + 1}/${targets.length} 그림 배경 정리 중… (${item.label})`);
+        setBusy(`${i + 1}/${targets.length} 로컬 그림 정리 진행 중… (${item.label})`);
         try {
-          const cleaned = await cleanFigureCanvas(item.image);
+          const cleaned = await cleanFigureCanvas(item.image, { removeColorMarks, strength });
           if (!mounted.current) break;
           applyFigureResult(item.problemId, item.choiceIndex, cleaned);
           okCount++;
@@ -780,7 +805,7 @@ export default function TypingStudioWorkspace() {
       }
       if (mounted.current) {
         setMessage(
-          `총 ${okCount}개 그림의 배경·대비를 즉시 정리했습니다 (0P).${
+          `총 ${okCount}개 그림을 로컬 즉시 정리했습니다 (0P${removeColorMarks ? " · 채점펜 제거" : ""}).${
             failCount ? ` (${failCount}개는 원본 유지)` : ""
           } 마음에 들지 않으면 '보정 되돌리기'로 복구할 수 있습니다.`
         );
@@ -790,22 +815,19 @@ export default function TypingStudioWorkspace() {
     }
   }
 
-  async function batchEnhanceAllFigures(mode: "clean" | "redraw") {
+  async function batchEnhanceAllFigures(mode: "svg" | "clean" | "redraw", instruction?: string) {
     const targets = collectFigureTargets();
     if (!targets.length) {
       setError("AI로 보정할 그림이 없습니다.");
       return;
     }
-    const modeLabel = mode === "redraw" ? "AI 새로 그리기" : "AI 깔끔 복원";
-    if (
-      !confirm(
-        `문서 내 그림 ${targets.length}개를 한꺼번에 [${modeLabel}] 할까요?\n예상 차감: ${
-          targets.length * 5
-        }P (그림당 5P · 각 10~20초 소요)\n※ 실행 후 '보정 되돌리기'로 원본 복구 가능`
-      )
-    ) {
-      return;
-    }
+    const cleanInstruction = (instruction ?? batchInstruction).trim();
+    const modeLabel =
+      mode === "svg"
+        ? "AI 벡터(SVG) 재작도"
+        : mode === "redraw"
+          ? "나노바나나 AI 새로 그리기"
+          : "나노바나나 깔끔 복원";
     snapshotFigures();
     setError("");
     setMessage("");
@@ -823,25 +845,28 @@ export default function TypingStudioWorkspace() {
         const item = targets[i];
         setBusy(`${i + 1}/${targets.length} ${modeLabel} 진행 중… (${item.label})`);
         try {
-          const res = await authFetch("/api/typing/enhance-figure", {
+          const endpoint = mode === "svg" ? "/api/typing/enhance-figure?mode=svg" : "/api/typing/enhance-figure";
+          const res = await authFetch(endpoint, {
             method: "POST",
             headers: { "Content-Type": "application/json" },
             body: JSON.stringify({
               image: item.image,
               mode,
+              instruction: cleanInstruction || undefined,
               problemContext: item.context || undefined,
             }),
             signal: AbortSignal.timeout(65_000),
           });
           const data = (await res.json().catch(() => ({}))) as {
             image?: string;
+            svg?: string;
             pointsBalance?: number;
             error?: string;
           };
           if (typeof data.pointsBalance === "number") {
             syncPointsBalance(data.pointsBalance);
           }
-          if (!res.ok || !data.image) {
+          if (!res.ok || (mode === "svg" ? !data.svg : !data.image)) {
             const errMsg = data.error || `HTTP ${res.status}`;
             if (res.status === 401 || res.status === 402 || res.status === 403 || res.status === 503) {
               fatalError = errMsg;
@@ -850,8 +875,10 @@ export default function TypingStudioWorkspace() {
             failCount++;
             continue;
           }
+          const finalPng =
+            mode === "svg" ? await svgToHighResPng(data.svg!, 3) : await ensurePngDataUrl(data.image!);
           if (!mounted.current) break;
-          applyFigureResult(item.problemId, item.choiceIndex, data.image);
+          applyFigureResult(item.problemId, item.choiceIndex, finalPng);
           okCount++;
         } catch {
           failCount++;
@@ -875,6 +902,26 @@ export default function TypingStudioWorkspace() {
     } finally {
       if (mounted.current) setBusy("");
     }
+  }
+
+  function runSelectedBatchMethod() {
+    setBatchModalOpen(false);
+    if (batchMethod === "local") {
+      void batchCleanAllFigures({ removeColorMarks: batchRemoveColorMarks, strength: batchCleanStrength });
+    } else if (batchMethod === "svg") {
+      void batchEnhanceAllFigures("svg", batchInstruction);
+    } else {
+      void batchEnhanceAllFigures(batchNanoMode, batchInstruction);
+    }
+  }
+
+  function appendBatchPromptPreset(preset: string) {
+    setBatchInstruction(prev => {
+      const trimmed = prev.trim();
+      if (!trimmed) return preset;
+      if (trimmed.includes(preset)) return trimmed;
+      return `${trimmed}, ${preset}`;
+    });
   }
 
   async function exportFile(format: "docx" | "hwpx" | "json") {
@@ -1436,7 +1483,7 @@ export default function TypingStudioWorkspace() {
                   <section className="space-y-2.5 border border-[#E8E8E8] bg-[#FAFAFA] p-3.5">
                     <div className="flex items-center justify-between gap-2">
                       <span className="font-mono-tabular text-[10px] font-semibold text-black">
-                        BULK FIGURE AI ({totalFigures}개 그림)
+                        BULK FIGURE ENHANCE ({totalFigures}개 그림)
                       </span>
                       {figureBackup && (
                         <button
@@ -1449,31 +1496,15 @@ export default function TypingStudioWorkspace() {
                       )}
                     </div>
                     <p className="text-[11px] leading-relaxed text-[#757575]">
-                      문서 안의 모든 문항·선지 그림을 한꺼번에 정리하거나 나노바나나 AI로 인쇄체 복원/재작도합니다.
+                      로컬 정리(0P) · AI 벡터 SVG(1P) · 나노바나나 AI(5P) 3가지 방식 중 선택해 전체 그림을 일괄 보정합니다.
                     </p>
-                    <div className="flex flex-wrap gap-1.5">
-                      <button
-                        type="button"
-                        onClick={() => void batchEnhanceAllFigures("redraw")}
-                        className="inline-flex items-center gap-1 bg-black px-2.5 py-1.5 font-mono-tabular text-[10px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
-                      >
-                        <Sparkles size={11} /> 전체 AI 다시 그리기 ({totalFigures * 5}P)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void batchEnhanceAllFigures("clean")}
-                        className="inline-flex items-center gap-1 border border-black bg-white px-2.5 py-1.5 font-mono-tabular text-[10px] font-medium text-black transition-colors hover:bg-black hover:text-white"
-                      >
-                        <Sparkles size={11} /> 전체 AI 깔끔 복원 ({totalFigures * 5}P)
-                      </button>
-                      <button
-                        type="button"
-                        onClick={() => void batchCleanAllFigures()}
-                        className="inline-flex items-center gap-1 border border-[#D1D1D1] bg-white px-2.5 py-1.5 font-mono-tabular text-[10px] text-[#555555] transition-colors hover:border-black hover:text-black"
-                      >
-                        <Wand2 size={11} /> 배경 일괄 정리 (0P)
-                      </button>
-                    </div>
+                    <button
+                      type="button"
+                      onClick={() => setBatchModalOpen(true)}
+                      className="inline-flex items-center gap-1.5 bg-black px-3 py-1.5 font-mono-tabular text-[10px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
+                    >
+                      <Sparkles size={11} /> 전체 그림 일괄 보정 ({totalFigures}개 · 3가지 방식)
+                    </button>
                   </section>
                 )}
 
@@ -1844,33 +1875,15 @@ export default function TypingStudioWorkspace() {
 
             <div className="flex flex-wrap items-center gap-2 text-xs">
               {totalFigures > 0 && (
-                <div className="flex flex-wrap items-center gap-1.5 border-r border-[#E8E8E8] pr-2.5">
+                <div className="flex flex-wrap items-center gap-2 border-r border-[#E8E8E8] pr-2.5">
                   <button
                     type="button"
                     disabled={!!busy}
-                    onClick={() => void batchEnhanceAllFigures("redraw")}
-                    title={`문서 내 그림 ${totalFigures}개를 나노바나나 AI로 한꺼번에 인쇄체 재작도 (${totalFigures * 5}P)`}
-                    className="inline-flex items-center gap-1 bg-black px-2.5 py-1 font-mono-tabular text-[10px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-40"
+                    onClick={() => setBatchModalOpen(true)}
+                    title="로컬 정리(0P) · AI 벡터 SVG(1P) · 나노바나나 AI(5P) 중 선택해 전체 그림을 한꺼번에 보정"
+                    className="inline-flex items-center gap-1.5 bg-black px-3 py-1 font-mono-tabular text-[10px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-40"
                   >
-                    <Sparkles size={11} /> 전체 그림 AI 다시 그리기 ({totalFigures})
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!!busy}
-                    onClick={() => void batchEnhanceAllFigures("clean")}
-                    title={`문서 내 그림 ${totalFigures}개의 손글씨·그림자만 AI로 일괄 제거 (${totalFigures * 5}P)`}
-                    className="inline-flex items-center gap-1 border border-black bg-white px-2.5 py-1 font-mono-tabular text-[10px] font-medium text-black transition-colors hover:bg-black hover:text-white disabled:opacity-40"
-                  >
-                    <Sparkles size={11} /> 일괄 복원
-                  </button>
-                  <button
-                    type="button"
-                    disabled={!!busy}
-                    onClick={() => void batchCleanAllFigures()}
-                    title="API 비용 없이 모든 그림의 회색 배경·그림자를 흰색으로 즉시 정리 (0P)"
-                    className="inline-flex items-center gap-1 border border-[#D1D1D1] bg-white px-2 py-1 font-mono-tabular text-[10px] text-[#555555] transition-colors hover:border-black hover:text-black disabled:opacity-40"
-                  >
-                    <Wand2 size={11} /> 배경 정리 (0P)
+                    <Sparkles size={11} /> 전체 그림 일괄 보정 ({totalFigures})
                   </button>
                   {figureBackup && (
                     <button
@@ -2062,6 +2075,257 @@ export default function TypingStudioWorkspace() {
           onSave={savePreviewEdit}
           onClose={() => setPreviewEdit(null)}
         />
+      )}
+
+      {/* 3-Way Batch Figure Enhance Modal */}
+      {batchModalOpen && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/45 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-label="전체 그림 일괄 보정 방식 선택"
+          onClick={e => {
+            if (e.target === e.currentTarget) setBatchModalOpen(false);
+          }}
+        >
+          <div className="max-h-[90vh] w-[min(740px,95vw)] space-y-4 overflow-y-auto border border-black bg-white p-6 text-black shadow-2xl">
+            <div className="flex items-center justify-between border-b border-[#E8E8E8] pb-3">
+              <div>
+                <div className="font-mono-tabular text-[10px] text-accent">
+                  BULK FIGURE ENHANCE · 3-WAY SELECTOR
+                </div>
+                <h2 className="mt-0.5 text-sm font-semibold text-black">
+                  전체 그림 일괄 보정 ({totalFigures}개 그림)
+                </h2>
+              </div>
+              <button
+                type="button"
+                onClick={() => setBatchModalOpen(false)}
+                aria-label="닫기"
+                className="p-1 text-[#757575] transition-colors hover:text-black"
+              >
+                <X size={16} />
+              </button>
+            </div>
+
+            <div className="grid gap-2.5 sm:grid-cols-3">
+              <button
+                type="button"
+                onClick={() => setBatchMethod("local")}
+                className={`border p-3.5 text-left transition-colors ${
+                  batchMethod === "local"
+                    ? "border-black bg-[#FAFAFA]"
+                    : "border-[#E8E8E8] bg-white hover:border-black"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-black">
+                    <Wand2 size={12} className={batchMethod === "local" ? "text-accent" : "text-[#757575]"} />
+                    01 로컬 즉시 정리
+                  </span>
+                  <span className="bg-[#EEFDF3] px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-[#15803D]">
+                    총 0P
+                  </span>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-snug text-[#757575]">
+                  회색 종이 배경·그림자·빨간/파란 채점 펜을 1초 만에 일괄 제거 (무료 · 원본 기호 100% 보존)
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setBatchMethod("svg")}
+                className={`border p-3.5 text-left transition-colors ${
+                  batchMethod === "svg"
+                    ? "border-black bg-[#FAFAFA]"
+                    : "border-[#E8E8E8] bg-white hover:border-black"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-black">
+                    <PenTool size={12} className={batchMethod === "svg" ? "text-accent" : "text-[#757575]"} />
+                    02 AI 벡터(SVG)
+                  </span>
+                  <span className="bg-[#EFF6FF] px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-[#1D4ED8]">
+                    총 {totalFigures}P
+                  </span>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-snug text-[#757575]">
+                  장당 1P · 도형·그래프를 흑백 벡터로 재작도 후 한글(.hwpx)·워드 호환 3x PNG 변환
+                </p>
+              </button>
+
+              <button
+                type="button"
+                onClick={() => setBatchMethod("nanobanana")}
+                className={`border p-3.5 text-left transition-colors ${
+                  batchMethod === "nanobanana"
+                    ? "border-black bg-[#FAFAFA]"
+                    : "border-[#E8E8E8] bg-white hover:border-black"
+                }`}
+              >
+                <div className="flex items-center justify-between gap-1">
+                  <span className="inline-flex items-center gap-1 text-xs font-semibold text-black">
+                    <Sparkles size={12} className={batchMethod === "nanobanana" ? "text-accent" : "text-[#757575]"} />
+                    03 나노바나나 AI
+                  </span>
+                  <span className="bg-[#F5F3FF] px-1.5 py-0.5 font-mono-tabular text-[10px] font-semibold text-accent">
+                    총 {totalFigures * 5}P
+                  </span>
+                </div>
+                <p className="mt-1.5 text-[11px] leading-snug text-[#757575]">
+                  장당 5P · 연필 풀이가 심하게 겹쳤거나 복잡한 입체·과학 삽화를 고화질 복원
+                </p>
+              </button>
+            </div>
+
+            {/* Per-Method Sub-options */}
+            {batchMethod === "local" && (
+              <div className="flex flex-wrap items-center justify-between gap-3 border border-[#E8E8E8] bg-[#FAFAFA] p-4">
+                <label className="inline-flex cursor-pointer items-center gap-2 text-xs text-black">
+                  <input
+                    type="checkbox"
+                    checked={batchRemoveColorMarks}
+                    onChange={e => setBatchRemoveColorMarks(e.target.checked)}
+                    className="accent-accent"
+                  />
+                  <span>빨간·파란 채점 펜 · 형광펜 자동 제거 (권장)</span>
+                </label>
+                <label className="inline-flex items-center gap-2 text-xs text-[#555555]">
+                  <span className="font-mono-tabular text-[10px]">정리 강도</span>
+                  <input
+                    type="range"
+                    min={10}
+                    max={90}
+                    step={5}
+                    value={batchCleanStrength}
+                    onChange={e => setBatchCleanStrength(Number(e.target.value))}
+                    className="w-24 accent-accent"
+                  />
+                  <span className="w-8 font-mono-tabular text-[10px] text-black">{batchCleanStrength}%</span>
+                </label>
+              </div>
+            )}
+
+            {batchMethod === "svg" && (
+              <div className="space-y-3 border border-[#E8E8E8] bg-[#FAFAFA] p-4">
+                <p className="text-[11px] leading-relaxed text-[#555555]">
+                  <strong className="text-black">AI 벡터(SVG) 일괄 재작도 안내:</strong> 그림당 약 3~5초 소요되며,
+                  삼각형·원·함수 그래프·좌표평면 등 수학 도형에 가장 적합합니다. 생성된 SVG는 한글(`.hwpx`)·워드(`.docx`)
+                  다운로드 시 깨지지 않도록 3배 초고해상도 PNG로 자동 변환됩니다.
+                </p>
+                <div className="space-y-1.5">
+                  <label className="font-mono-tabular text-[10px] font-semibold text-black">
+                    AI 공통 추가 프롬프트 (선택 · 모든 그림에 함께 적용)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={batchInstruction}
+                    maxLength={300}
+                    onChange={e => setBatchInstruction(e.target.value)}
+                    placeholder="예: 손글씨 풀이는 모두 제거하고, 수능 시험지 스타일의 얇은 검은 선과 또렷한 라벨로 통일해줘"
+                    className="w-full border border-[#D1D1D1] bg-white px-3 py-1.5 text-xs leading-relaxed text-black placeholder:text-[#A9A9A9] focus:border-black focus:outline-none"
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {BATCH_AI_PROMPT_PRESETS.map(preset => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => appendBatchPromptPreset(preset)}
+                        className="border border-[#E0E0E0] bg-white px-2 py-0.5 text-[10px] text-[#555555] transition-colors hover:border-black hover:text-black"
+                      >
+                        + {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            {batchMethod === "nanobanana" && (
+              <div className="space-y-3 border border-[#E8E8E8] bg-[#FAFAFA] p-4">
+                <div className="grid gap-2 sm:grid-cols-2">
+                  <button
+                    type="button"
+                    onClick={() => setBatchNanoMode("clean")}
+                    className={`border p-2.5 text-left transition-colors ${
+                      batchNanoMode === "clean" ? "border-black bg-white" : "border-[#E8E8E8] bg-white/60 hover:border-black"
+                    }`}
+                  >
+                    <div className={`text-xs font-semibold ${batchNanoMode === "clean" ? "text-accent" : "text-black"}`}>
+                      깔끔 복원 (권장)
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[#757575]">원본 비율·기호 유지, 손글씨·그림자만 제거</p>
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => setBatchNanoMode("redraw")}
+                    className={`border p-2.5 text-left transition-colors ${
+                      batchNanoMode === "redraw" ? "border-black bg-white" : "border-[#E8E8E8] bg-white/60 hover:border-black"
+                    }`}
+                  >
+                    <div className={`text-xs font-semibold ${batchNanoMode === "redraw" ? "text-accent" : "text-black"}`}>
+                      AI 새로 그리기
+                    </div>
+                    <p className="mt-0.5 text-[11px] text-[#757575]">흐리거나 복잡한 그림을 인쇄체 스타일로 재작도</p>
+                  </button>
+                </div>
+
+                <div className="space-y-1.5">
+                  <label className="font-mono-tabular text-[10px] font-semibold text-black">
+                    AI 공통 추가 프롬프트 (선택 · 모든 그림에 함께 적용)
+                  </label>
+                  <textarea
+                    rows={2}
+                    value={batchInstruction}
+                    maxLength={300}
+                    onChange={e => setBatchInstruction(e.target.value)}
+                    placeholder="예: 연필·빨간펜 필기 완전히 제거하고, 순백색 배경에 선명한 흑백 인쇄체 도형으로 복원해줘"
+                    className="w-full border border-[#D1D1D1] bg-white px-3 py-1.5 text-xs leading-relaxed text-black placeholder:text-[#A9A9A9] focus:border-black focus:outline-none"
+                  />
+                  <div className="flex flex-wrap gap-1">
+                    {BATCH_AI_PROMPT_PRESETS.map(preset => (
+                      <button
+                        key={preset}
+                        type="button"
+                        onClick={() => appendBatchPromptPreset(preset)}
+                        className="border border-[#E0E0E0] bg-white px-2 py-0.5 text-[10px] text-[#555555] transition-colors hover:border-black hover:text-black"
+                      >
+                        + {preset}
+                      </button>
+                    ))}
+                  </div>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 border-t border-[#E8E8E8] pt-3">
+              <span className="text-[11px] text-[#757575]">
+                실행 중 <strong>중지</strong>할 수 있으며, 완료 후에도 <strong>보정 되돌리기</strong>로 원본 복구가 가능합니다.
+              </span>
+              <div className="flex items-center gap-2">
+                <button
+                  type="button"
+                  onClick={() => setBatchModalOpen(false)}
+                  className="border border-[#D1D1D1] bg-white px-3.5 py-1.5 text-xs text-[#757575] transition-colors hover:border-black hover:text-black"
+                >
+                  취소
+                </button>
+                <button
+                  type="button"
+                  onClick={runSelectedBatchMethod}
+                  className="inline-flex items-center gap-1.5 bg-black px-4 py-1.5 font-mono-tabular text-[11px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
+                >
+                  {batchMethod === "local"
+                    ? `로컬 일괄 정리 실행 (0P)`
+                    : batchMethod === "svg"
+                      ? `AI 벡터 일괄 실행 (${totalFigures}P)`
+                      : `나노바나나 일괄 실행 (${totalFigures * 5}P)`}
+                </button>
+              </div>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

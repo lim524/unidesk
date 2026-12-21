@@ -1,5 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callNanoBananaFigureRestore, type FigureRestoreMode } from "@/core/ai/model-router";
+import {
+  callNanoBananaFigureRestore,
+  callVisionSvgRedraw,
+  type FigureRestoreMode,
+} from "@/core/ai/model-router";
 import { requireApiAccess } from "@/core/server/api-guard";
 
 export const maxDuration = 60;
@@ -7,10 +11,13 @@ export const maxDuration = 60;
 const DATA_URL_RE = /^data:(image\/(?:png|jpeg|webp));base64,([A-Za-z0-9+/]+={0,2})$/;
 
 export async function POST(req: NextRequest) {
+  const queryMode = req.nextUrl.searchParams.get("mode");
+  const isSvgRoute = queryMode === "svg";
+
   const guard = await requireApiAccess(req, {
-    action: "typing_figure_enhance",
-    points: 5,
-    rateLimit: { max: 15, windowSeconds: 60 },
+    action: isSvgRoute ? "typing_figure_svg" : "typing_figure_enhance",
+    points: isSvgRoute ? 1 : 5,
+    rateLimit: { max: 20, windowSeconds: 60 },
   });
   if (!guard.ok) return guard.response;
 
@@ -62,10 +69,41 @@ export async function POST(req: NextRequest) {
       );
     }
 
-    const mode: FigureRestoreMode = body.mode === "redraw" ? "redraw" : "clean";
     const instruction = typeof body.instruction === "string" ? body.instruction.trim().slice(0, 300) : "";
     const problemContext = typeof body.problemContext === "string" ? body.problemContext.trim().slice(0, 800) : "";
 
+    // Mode 2: Ultra-low-cost SVG vector redraw (1P)
+    if (isSvgRoute || body.mode === "svg") {
+      const svgResult = await callVisionSvgRedraw({
+        imageBase64: base64Data,
+        mimeType,
+        instruction,
+        problemContext,
+      });
+
+      if (!svgResult.ok || !svgResult.svg) {
+        return NextResponse.json(
+          {
+            error: svgResult.error || "AI 벡터(SVG) 재작도에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+            modelUsed: svgResult.modelUsed,
+            pointsBalance: guard.pointsBalance,
+          },
+          { status: 502, headers: guard.rateLimitHeaders }
+        );
+      }
+
+      return NextResponse.json(
+        {
+          svg: svgResult.svg,
+          modelUsed: svgResult.modelUsed,
+          pointsBalance: guard.pointsBalance,
+        },
+        { headers: guard.rateLimitHeaders }
+      );
+    }
+
+    // Mode 3: Nano Banana high-craft raster restore / redraw (5P)
+    const mode: FigureRestoreMode = body.mode === "redraw" ? "redraw" : "clean";
     const result = await callNanoBananaFigureRestore({
       imageBase64: base64Data,
       mimeType,
@@ -77,7 +115,7 @@ export async function POST(req: NextRequest) {
     if (!result.ok || !result.imageDataUrl) {
       return NextResponse.json(
         {
-          error: result.error || "AI 그림 보정에 실패했습니다. 잠시 후 다시 시도해 주세요.",
+          error: result.error || "나노바나나 AI 보정에 실패했습니다. 잠시 후 다시 시도해 주세요.",
           modelUsed: result.modelUsed,
           pointsBalance: guard.pointsBalance,
         },

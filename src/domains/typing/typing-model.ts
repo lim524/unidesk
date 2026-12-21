@@ -78,6 +78,33 @@ export function repairMath(text: string): string {
   const repaired = text.replace(/\\\(([\s\S]*?)\\\)/g, (_, math) => '$' + math + '$').replace(/\\\[([\s\S]*?)\\\]/g, (_, math) => '$$' + math + '$$');
   return !repaired.includes('$') && /\\[a-zA-Z]+/.test(repaired) && !/[가-힣]/.test(repaired) ? '$' + repaired.trim() + '$' : repaired;
 }
+
+/**
+ * Normalizes LaTeX expressions (including arc/sector notation unsupported by vanilla KaTeX
+ * such as `\overparen`, `\wideparen`, `\overarc`, `\arc`, or pasted Hancom `arch {AB}`)
+ * into KaTeX-, OMML-, and Hancom-compatible standard LaTeX.
+ */
+export function normalizeLatexForRender(raw: string): string {
+  let m = String(raw || "").trim();
+  if (!m) return "";
+  // Normalize arc/sector commands unsupported by KaTeX -> \overset{\frown}{...}
+  m = m.replace(/\\(?:overparen|wideparen|overarc|widearc|arc)\s*\{([^{}]+)\}/g, "\\overset{\\frown}{$1}");
+  m = m.replace(/\\(?:overparen|wideparen|overarc|widearc|arc)\s+([A-Za-z0-9]{1,4})\b/g, "\\overset{\\frown}{$1}");
+  m = m.replace(/\\(?:overset|stackrel)\s*\{\s*(?:\\text\{\s*[⌒⌢⁀⏠]\s*\}|[⌒⌢⁀⏠]|\\smallfrown)\s*\}\s*\{([^{}]+)\}/g, "\\overset{\\frown}{$1}");
+  // Pasted Hancom `arch {AB}` inside $...$
+  m = m.replace(/\barch\s*\{([^{}]+)\}/gi, "\\overset{\\frown}{$1}");
+  // Repair common malformed roots / vectors from OCR
+  m = m.replace(
+    /\\sqrt\s*\^\s*\{?([234n])\}?\s*(\\[a-zA-Z]+\{[^}]+\}\{[^}]+\}|[0-9a-zA-Z]+)/g,
+    "\\sqrt[$1]{$2}"
+  );
+  m = m.replace(/\\frac\{\\sqrt\}\{([^}]+)\}\s*\^?\s*([0-9a-zA-Z]+)/g, "\\frac{\\sqrt{$2}}{$1}");
+  m = m.replace(/\\sqrt(?!\s*[\[{])\s*([0-9a-zA-Z]+)/g, "\\sqrt{$1}");
+  m = m.replace(/\\sqrt(?!\s*[\[{])/g, "");
+  m = m.replace(/\\vec\s*([A-Za-z]{1,3})/g, "\\overrightarrow{$1}");
+  m = m.replace(/\\vec(?![A-Za-z{])/g, "");
+  return m;
+}
 export function formatTableCell(text: string): string {
   const value = repairMath(text).trim();
   if (!value || value.includes("$")) return value;

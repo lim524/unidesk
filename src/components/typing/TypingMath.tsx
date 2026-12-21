@@ -2,22 +2,7 @@
 
 import { memo, useMemo } from "react";
 import katex from "katex";
-import { splitMath } from "@/domains/typing/typing-model";
-
-function repairLatexExpr(raw: string): string {
-  let m = String(raw || "").trim();
-  if (!m) return "";
-  m = m.replace(
-    /\\sqrt\s*\^\s*\{?([234n])\}?\s*(\\[a-zA-Z]+\{[^}]+\}\{[^}]+\}|[0-9a-zA-Z]+)/g,
-    "\\sqrt[$1]{$2}"
-  );
-  m = m.replace(/\\frac\{\\sqrt\}\{([^}]+)\}\s*\^?\s*([0-9a-zA-Z]+)/g, "\\frac{\\sqrt{$2}}{$1}");
-  m = m.replace(/\\sqrt(?!\s*[\[{])\s*([0-9a-zA-Z]+)/g, "\\sqrt{$1}");
-  m = m.replace(/\\sqrt(?!\s*[\[{])/g, "");
-  m = m.replace(/\\vec\s*([A-Za-z]{1,3})/g, "\\overrightarrow{$1}");
-  m = m.replace(/\\vec(?![A-Za-z{])/g, "");
-  return m;
-}
+import { normalizeLatexForRender, splitMath } from "@/domains/typing/typing-model";
 
 const TypingMath = memo(function TypingMath({ text }: { text: string }) {
   const renderedParts = useMemo(() => {
@@ -29,7 +14,7 @@ const TypingMath = memo(function TypingMath({ text }: { text: string }) {
           </span>
         );
       }
-      const expr = repairLatexExpr(part.value);
+      const expr = normalizeLatexForRender(part.value);
       try {
         return (
           <span

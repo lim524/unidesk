@@ -1,14 +1,15 @@
 import JSZip from "jszip";
 import katex from "katex";
 import { mml2omml } from "mathml2omml";
-import { choiceLabels, hasStatementChoices, formatTableCell, formatChoiceContent, choiceRowsEnabled, formatBoxContent, removeDuplicateTableBox, examPages, splitMath, type ExamDocument, type ExamProblem } from "./typing-model";
+import { choiceLabels, hasStatementChoices, formatTableCell, formatChoiceContent, choiceRowsEnabled, formatBoxContent, removeDuplicateTableBox, examPages, normalizeLatexForRender, splitMath, type ExamDocument, type ExamProblem } from "./typing-model";
 
 export const xml = (s: string) => s.replace(/[<>&"']/g, c => ({ "<": "&lt;", ">": "&gt;", "&": "&amp;", '"': "&quot;", "'": "&apos;" }[c]!));
 function mathML(latex: string, display = false) {
-  return katex.renderToString(latex, { output: "mathml", displayMode: display, throwOnError: true, trust: false, strict: "ignore" }).match(/<math[\s\S]*<\/math>/)![0].replace(/<annotation\b[^>]*>[\s\S]*?<\/annotation>/g, "");
+  const normalized = normalizeLatexForRender(latex);
+  return katex.renderToString(normalized, { output: "mathml", displayMode: display, throwOnError: true, trust: false, strict: "ignore" }).match(/<math[\s\S]*<\/math>/)![0].replace(/<annotation\b[^>]*>[\s\S]*?<\/annotation>/g, "");
 }
 const symbols: Record<string, string> = {
-  "∞": "inf", "→": "->", "←": "larrow", "↔": "<->", "≤": "le", "≥": "ge", "≠": "ne", "±": "+-", "∓": "-+", "×": "times", "÷": "div", "⋅": "cdot", "∑": "sum", "∏": "prod", "∫": "int", "∬": "dint", "∭": "tint", "∮": "oint", "∂": "partial", "∇": "nabla", "∈": "in", "∉": "notin", "⊂": "subset", "⊆": "subseteq", "∪": "cup", "∩": "cap", "∅": "emptyset", "∀": "forall", "∃": "exist", "∴": "therefore", "∵": "because", "≈": "approx", "≡": "equiv", "⋯": "cdots", "…": "ldots", "′": "'", "″": "''", "−": "-", "∣": "|", "‖": "||", "{": "lbrace", "}": "rbrace", "⟨": "langle", "⟩": "rangle", "∠": "angle", "⊥": "bot", "∥": "parallel", "ℝ": "R", "ℕ": "N", "ℤ": "Z", "ℚ": "Q", "ℂ": "C", "°": "DEG", "∧": "wedge", "∨": "vee", "¬": "neg", "⇒": "RARROW", "⇔": "LRARROW",
+  "∞": "inf", "→": "->", "←": "larrow", "↔": "<->", "≤": "le", "≥": "ge", "≠": "ne", "±": "+-", "∓": "-+", "×": "times", "÷": "div", "⋅": "cdot", "∑": "sum", "∏": "prod", "∫": "int", "∬": "dint", "∭": "tint", "∮": "oint", "∂": "partial", "∇": "nabla", "∈": "in", "∉": "notin", "⊂": "subset", "⊆": "subseteq", "∪": "cup", "∩": "cap", "∅": "emptyset", "∀": "forall", "∃": "exist", "∴": "therefore", "∵": "because", "≈": "approx", "≡": "equiv", "∽": "sim", "∼": "sim", "≅": "cong", "⋯": "cdots", "…": "ldots", "′": "'", "″": "''", "−": "-", "∣": "|", "‖": "||", "{": "lbrace", "}": "rbrace", "⟨": "langle", "⟩": "rangle", "∠": "angle", "△": "triangle", "⊥": "bot", "∥": "parallel", "ℝ": "R", "ℕ": "N", "ℤ": "Z", "ℚ": "Q", "ℂ": "C", "°": "DEG", "∧": "wedge", "∨": "vee", "¬": "neg", "⇒": "RARROW", "⇔": "LRARROW",
 };
 "α β γ δ ε ζ η θ ι κ λ μ ν ξ ο π ρ σ τ υ φ χ ψ ω".split(" ").forEach((s, i) => { symbols[s] = "alpha beta gamma delta epsilon zeta eta theta iota kappa lambda mu nu xi omicron pi rho sigma tau upsilon phi chi psi omega".split(" ")[i]; });
 "Γ Δ Θ Λ Ξ Π Σ Υ Φ Ψ Ω".split(" ").forEach((s, i) => { symbols[s] = "GAMMA DELTA THETA LAMBDA XI PI SIGMA UPSILON PHI PSI OMEGA".split(" ")[i]; });
@@ -34,6 +35,7 @@ export function latexToHancom(latex: string): string {
         return cs.map(visit).join(" ");
       }
       case "mn": case "mi": case "mo": {
+        if (cs.length > 0) return cs.map(visit).join(" ");
         const value = el.textContent ?? "";
         if (symbols[value]) return symbols[value];
         // Unknown Unicode remains Unicode; Hancom supports literal symbols.
@@ -47,7 +49,7 @@ export function latexToHancom(latex: string): string {
       case "msub": return `${scriptBase()} _${group(1)}`;
       case "munder": {
         if (el.getAttribute("accentunder") === "true") {
-          if (["_", "¯", "‾", "̲"].includes(cs[1]?.textContent ?? "")) return `under ${group(0)}`;
+          if (["_", "¯", "‾", "̲"].includes((cs[1]?.textContent ?? "").trim())) return `under ${group(0)}`;
           throw new Error(`한글에서 지원하지 않는 아랫첨자 장식: ${latex}`);
         }
         return `${scriptBase()} _${group(1)}`;
@@ -55,8 +57,26 @@ export function latexToHancom(latex: string): string {
       case "msup": return `${group(0)} ^${group(1)}`;
       case "msubsup": case "munderover": return `${scriptBase()} _${group(1)} ^${group(2)}`;
       case "mover": {
-        const accent: Record<string, string> = { "→": "vec", "^": "hat", "ˆ": "hat", "~": "tilde", "˜": "tilde", "¯": "bar", "‾": "bar", "˙": "dot", "¨": "ddot", "⏞": "overbrace" };
-        const command = accent[cs[1]?.textContent ?? ""];
+        const accent: Record<string, string> = {
+          "→": "vec",
+          "↔": "dyad",
+          "^": "hat",
+          "ˆ": "hat",
+          "ˇ": "check",
+          "~": "tilde",
+          "˜": "tilde",
+          "¯": "bar",
+          "‾": "bar",
+          "˙": "dot",
+          "¨": "ddot",
+          "⏞": "overbrace",
+          "⌢": "arch",
+          "⌒": "arch",
+          "⁀": "arch",
+          "⏠": "arch",
+          "︵": "arch",
+        };
+        const command = accent[(cs[1]?.textContent ?? "").trim()];
         if (!command) throw new Error(`한글에서 지원하지 않는 윗첨자 장식: ${latex}`);
         return `${command} ${group(0)}`;
       }
