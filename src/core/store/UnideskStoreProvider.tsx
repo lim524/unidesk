@@ -11,6 +11,7 @@ import {
   getDefaultBlockConfig,
   normalizeBlockConfig,
 } from "../blocks/academy-blocks";
+import { mergeTextbookUpdates, resolveRecordTextbooks } from "../utils/textbooks";
 import {
   CHAT_HISTORY_STORAGE_KEY,
   DEFAULT_THREAD_TITLE,
@@ -36,6 +37,7 @@ import type {
   KakaoJob,
   MathProblemItem,
   PermissionTier,
+  SavedExamPaper,
   StudentRecord,
   UnideskState,
   UniversalTemplate,
@@ -128,6 +130,11 @@ interface UnideskContextValue {
   deleteMemoDirect: (id: string) => void;
   addExamAnalysisDirect: (report: Omit<ExamAnalysisReport, "id" | "createdAt"> & { id?: string }) => ExamAnalysisReport;
   deleteExamAnalysisDirect: (id: string) => void;
+  addSavedExamPaperDirect: (
+    paper: Omit<SavedExamPaper, "id" | "createdAt"> & { id?: string }
+  ) => SavedExamPaper;
+  updateSavedExamPaperDirect: (id: string, patch: Partial<SavedExamPaper>) => void;
+  deleteSavedExamPaperDirect: (id: string) => void;
   resetDemoData: () => void;
 }
 
@@ -330,6 +337,29 @@ function applyActionToState(prev: UnideskState, action: AiActionPayload): Unides
             ? totalWrong
             : action.correctedCount ?? existing?.correctedCount ?? 0;
 
+        const existingBooks = resolveRecordTextbooks(existing);
+        let nextTextbooks = existingBooks;
+        if (Array.isArray(action.textbooks) && action.textbooks.length > 0) {
+          nextTextbooks = mergeTextbookUpdates(existingBooks, action.textbooks);
+        } else if (
+          action.bookTitle ||
+          action.progressScope ||
+          action.nextHomework ||
+          action.completedPage !== undefined ||
+          action.totalPages !== undefined
+        ) {
+          nextTextbooks = mergeTextbookUpdates(existingBooks, [
+            {
+              title: action.bookTitle || existingBooks[0]?.title || existing?.bookTitle || "쎈 수학",
+              progressScope: action.progressScope,
+              nextHomework: action.nextHomework,
+              completedPage: action.completedPage,
+              totalPages: action.totalPages,
+            },
+          ]);
+        }
+        const primaryBook = nextTextbooks[0];
+
         const merged: DailyLearningRecord = {
           id: existing?.id ?? `rec-${crypto.randomUUID().slice(0, 8)}`,
           studentId: stu.id,
@@ -342,11 +372,12 @@ function applyActionToState(prev: UnideskState, action: AiActionPayload): Unides
             action.wrongCompleted ?? (totalWrong > 0 ? correctedCount >= totalWrong : existing?.wrongCompleted ?? false),
           wrongUnits: action.wrongUnits ?? existing?.wrongUnits ?? [],
           exams,
-          bookTitle: action.bookTitle ?? existing?.bookTitle ?? "쎈 수학",
-          progressScope: action.progressScope ?? existing?.progressScope ?? "",
-          nextHomework: action.nextHomework ?? existing?.nextHomework ?? "",
-          completedPage: action.completedPage ?? existing?.completedPage ?? 0,
-          totalPages: existing?.totalPages ?? 180,
+          bookTitle: primaryBook?.title ?? action.bookTitle ?? existing?.bookTitle ?? "쎈 수학",
+          progressScope: primaryBook?.progressScope ?? action.progressScope ?? existing?.progressScope ?? "",
+          nextHomework: primaryBook?.nextHomework ?? action.nextHomework ?? existing?.nextHomework ?? "",
+          completedPage: primaryBook?.completedPage ?? action.completedPage ?? existing?.completedPage ?? 0,
+          totalPages: primaryBook?.totalPages ?? action.totalPages ?? existing?.totalPages ?? 180,
+          textbooks: nextTextbooks.length > 0 ? nextTextbooks : undefined,
           memo: action.memo ?? existing?.memo ?? "",
           attitude: action.attitude ?? existing?.attitude ?? "",
           vocabStatus: action.vocabStatus ?? existing?.vocabStatus ?? "",
@@ -755,6 +786,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
             ...parsed,
             memos: Array.isArray(parsed.memos) ? parsed.memos : [],
             examAnalyses: Array.isArray(parsed.examAnalyses) ? parsed.examAnalyses : [],
+            savedExamPapers: Array.isArray(parsed.savedExamPapers) ? parsed.savedExamPapers : [],
             templates: parsed.templates.map(t => ({
               ...t,
               syncWithAcademyBlocks:
@@ -1070,6 +1102,9 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
             : prev.templates,
           memos: Array.isArray(remote.memos) ? remote.memos : prev.memos,
           examAnalyses: Array.isArray(remote.examAnalyses) ? remote.examAnalyses : prev.examAnalyses || [],
+          savedExamPapers: Array.isArray(remote.savedExamPapers)
+            ? remote.savedExamPapers
+            : prev.savedExamPapers || [],
           kakaoJobs: [...cloudJobs, ...draftLocalOnly],
           settings: {
             ...prev.settings,
@@ -1944,35 +1979,74 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
     setState(prev => {
       const idx = prev.dailyRecords.findIndex(r => r.studentId === studentId && r.date === date);
       const next = [...prev.dailyRecords];
-      if (idx >= 0) {
-        next[idx] = {
-          ...next[idx],
-          ...patch,
-          customBlockValues: patch.customBlockValues
-            ? { ...(next[idx].customBlockValues || {}), ...patch.customBlockValues }
-            : next[idx].customBlockValues,
-        };
-      } else {
-        next.unshift({
-          id: `rec-${crypto.randomUUID().slice(0, 8)}`,
-          studentId,
-          date,
-          attendance: "",
-          homework: "",
-          totalWrong: 0,
-          correctedCount: 0,
-          wrongCompleted: false,
-          wrongUnits: [],
-          exams: [],
-          bookTitle: "쎈 수학",
-          progressScope: "",
-          nextHomework: "",
-          completedPage: 0,
-          totalPages: 180,
-          memo: "",
-          ...patch,
-        });
+      const base: DailyLearningRecord =
+        idx >= 0
+          ? next[idx]
+          : {
+              id: `rec-${crypto.randomUUID().slice(0, 8)}`,
+              studentId,
+              date,
+              attendance: "",
+              homework: "",
+              totalWrong: 0,
+              correctedCount: 0,
+              wrongCompleted: false,
+              wrongUnits: [],
+              exams: [],
+              bookTitle: "쎈 수학",
+              progressScope: "",
+              nextHomework: "",
+              completedPage: 0,
+              totalPages: 180,
+              memo: "",
+            };
+
+      const merged: DailyLearningRecord = {
+        ...base,
+        ...patch,
+        customBlockValues: patch.customBlockValues
+          ? { ...(base.customBlockValues || {}), ...patch.customBlockValues }
+          : base.customBlockValues,
+      };
+
+      // Keep textbooks[] and legacy primary scalar fields bidirectionally synchronized
+      if (Array.isArray(patch.textbooks)) {
+        const primary = patch.textbooks[0];
+        if (primary) {
+          merged.bookTitle = primary.title;
+          merged.progressScope = primary.progressScope;
+          merged.nextHomework = primary.nextHomework;
+          merged.completedPage = primary.completedPage;
+          merged.totalPages = primary.totalPages;
+        } else {
+          merged.bookTitle = "";
+          merged.progressScope = "";
+          merged.nextHomework = "";
+          merged.completedPage = 0;
+        }
+      } else if (
+        patch.bookTitle !== undefined ||
+        patch.progressScope !== undefined ||
+        patch.nextHomework !== undefined ||
+        patch.completedPage !== undefined ||
+        patch.totalPages !== undefined
+      ) {
+        const books = resolveRecordTextbooks(base);
+        if (books.length > 0) {
+          books[0] = {
+            ...books[0],
+            title: merged.bookTitle || books[0].title,
+            progressScope: merged.progressScope,
+            nextHomework: merged.nextHomework,
+            completedPage: merged.completedPage,
+            totalPages: merged.totalPages || books[0].totalPages,
+          };
+          merged.textbooks = books;
+        }
       }
+
+      if (idx >= 0) next[idx] = merged;
+      else next.unshift(merged);
       return { ...prev, dailyRecords: next };
     });
   }, []);
@@ -2326,6 +2400,36 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
     }));
   }, []);
 
+  const addSavedExamPaperDirect = useCallback(
+    (paper: Omit<SavedExamPaper, "id" | "createdAt"> & { id?: string }) => {
+      const created: SavedExamPaper = {
+        ...paper,
+        id: paper.id || `paper-${crypto.randomUUID().slice(0, 8)}`,
+        createdAt: new Date().toISOString(),
+      };
+      setState(prev => ({
+        ...prev,
+        savedExamPapers: [created, ...(prev.savedExamPapers || []).filter(p => p.id !== created.id)],
+      }));
+      return created;
+    },
+    []
+  );
+
+  const updateSavedExamPaperDirect = useCallback((id: string, patch: Partial<SavedExamPaper>) => {
+    setState(prev => ({
+      ...prev,
+      savedExamPapers: (prev.savedExamPapers || []).map(p => (p.id === id ? { ...p, ...patch } : p)),
+    }));
+  }, []);
+
+  const deleteSavedExamPaperDirect = useCallback((id: string) => {
+    setState(prev => ({
+      ...prev,
+      savedExamPapers: (prev.savedExamPapers || []).filter(p => p.id !== id),
+    }));
+  }, []);
+
   const pushCopilotGuideOnce = useCallback((guideId: string, content: string) => {
     const guideMsg: CopilotMessage = {
       id: guideId,
@@ -2431,6 +2535,9 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         deleteMemoDirect,
         addExamAnalysisDirect,
         deleteExamAnalysisDirect,
+        addSavedExamPaperDirect,
+        updateSavedExamPaperDirect,
+        deleteSavedExamPaperDirect,
         resetDemoData,
       }}
     >

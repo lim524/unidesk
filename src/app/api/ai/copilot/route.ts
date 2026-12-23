@@ -89,7 +89,7 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
     notes.push(`새 반 **${name}**을 생성했습니다.`);
   }
 
-  const addStuMatch = p.match(/([가-힣]{2,4})\s*(?:\(?(고[123]|중[123])\)?)?\s*학생?\s*(?:등록|추가)/);
+  const addStuMatch = p.match(/([가-힣]{2,4})\s*(?:\(?(초[1-6]|중[123]|고[123])\)?)?\s*학생?\s*(?:등록|추가)/);
   if (addStuMatch) {
     const matchedCls = classes.find(c => p.includes(c.name)) ?? classes[0];
     actions.push({
@@ -169,7 +169,25 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
 
     const pageMatch = p.match(/p\.?\s*(\d{1,3}(?:\s*[~-]\s*\d{1,3})?)/i);
     const scoreMatch = p.match(/(\d{2,3})\s*점/);
-    const bookMatch = p.match(/(쎈|마플시너지|블랙라벨|개념원리|자이스토리|수능특강)/);
+    const bookNamesRe = /(쎈|마플시너지|블랙라벨|개념원리|자이스토리|수능특강|라이트쎈|RPM|일품|디딤돌|최상위)/gi;
+    const multiBookMatches = Array.from(
+      p.matchAll(
+        /(쎈|마플시너지|블랙라벨|개념원리|자이스토리|수능특강|라이트쎈|RPM|일품|디딤돌|최상위)\s*(?:p\.?\s*(\d{1,3}(?:\s*[~-]\s*\d{1,3})?))?/gi
+      )
+    );
+    const detectedBooks = multiBookMatches
+      .map((m, idx) => {
+        const title = m[1];
+        const pg = m[2];
+        return {
+          title,
+          role: idx === 0 ? "정규수업" : "유형서",
+          progressScope: pg ? `p.${pg} 진도 완료` : undefined,
+          completedPage: pg ? Number(pg.split(/[~-]/).pop()) : undefined,
+        };
+      })
+      .filter((b, idx, arr) => arr.findIndex(x => x.title === b.title) === idx);
+    const bookMatch = p.match(bookNamesRe);
 
     actions.push({
       type: "upsert_daily",
@@ -179,9 +197,10 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
       homework,
       attitude,
       vocabStatus,
-      bookTitle: bookMatch?.[1],
+      bookTitle: bookMatch?.[0],
       progressScope: pageMatch ? `p.${pageMatch[1]} 진도 완료` : undefined,
       completedPage: pageMatch ? Number(pageMatch[1].split(/[~-]/).pop()) : undefined,
+      textbooks: detectedBooks.length >= 2 ? detectedBooks : undefined,
       examName: scoreMatch ? "오늘 수업 테스트" : undefined,
       examScore: scoreMatch ? Number(scoreMatch[1]) : undefined,
       memo: /오답\s*완료/.test(p) ? "오답 클리닉 완료" : undefined,
@@ -557,7 +576,7 @@ ${body.snapshot?.settings?.aiPersonaPrompt ? `\n[학원 커스텀 지침] ${body
 3. { "type": "add_student", "className": "반이름", "name": "학생명", "grade": "고1" }
 4. { "type": "update_student", "targetName": "학생명", "newName"?: "", "newGrade"?: "", "parentKakaoName"?: "", "aiMemo"?: "" }
 5. { "type": "delete_student", "name": "학생명" }
-6. { "type": "upsert_daily", "className"?: "", "studentName": "학생명 또는 전체", "attendance"?: "출석|지각|결석|조퇴", "homework"?: "O|△|X", "totalWrong"?: 3, "correctedCount"?: 3, "wrongCompleted"?: true, "examName"?: "", "examScore"?: 90, "bookTitle"?: "", "progressScope"?: "", "nextHomework"?: "", "completedPage"?: 72, "memo"?: "", "attitude"?: "상|중|하", "vocabStatus"?: "통과|재시|미응시", "customBlockValues"?: { "cb-...": "값" } }
+6. { "type": "upsert_daily", "className"?: "", "studentName": "학생명 또는 전체", "attendance"?: "출석|지각|결석|조퇴", "homework"?: "O|△|X", "totalWrong"?: 3, "correctedCount"?: 3, "wrongCompleted"?: true, "examName"?: "", "examScore"?: 90, "bookTitle"?: "", "progressScope"?: "", "nextHomework"?: "", "completedPage"?: 72, "totalPages"?: 180, "textbooks"?: [{ "title": "개념원리 공통수학1", "role"?: "정규수업|유형서|선행|워크북|내신대비|클리닉", "progressScope"?: "p.40~50", "nextHomework"?: "p.51~55", "completedPage"?: 50, "totalPages"?: 200 }], "memo"?: "", "attitude"?: "상|중|하", "vocabStatus"?: "통과|재시|미응시", "customBlockValues"?: { "cb-...": "값" } } (교재가 2권 이상이면 반드시 textbooks 배열에 모두 담아 반환)
 7. { "type": "patch_template_dsl", "templateId"?: "", "patch": { "primaryColor"?: "#...", "accentColor"?: "#...", "titleTemplate"?: "", "toggleSectionId"?: "", "removeSectionId"?: "", "insertPosition"?: "top"|"bottom", "upsertSection"?: { "id": "sec-...", "type": "data_chart", "title": "최근 5회 시험 성적 추이", "colSpan": 12, "visible": true, "dataQuery": { "source": "exams|attendance|homework|wrong_rate|progress", "limit": 5, "filterKeyword"?: "" }, "chartConfig": { "chartType": "line|bar|area", "showAverageLine": true, "showValueLabels": true, "unitSuffix": "점|%" } }, "updateLayer"?: { "layerId": "", "content": "" } } }
 8. { "type": "generate_problems", "problems": [{ "title": "", "grade": 1, "subject": "공통수학1", "unit": "", "difficulty": "상", "points": "4점", "sourceKind": "twin", "sourceLabel": "", "question": "LaTeX($...$) 포함 발문", "boxContent": "", "choices": ["$1$","$2$","$3$","$4$","$5$"], "answer": "③", "solution": "단계별 해설", "verificationStatus": "verified", "verificationNote": "검산 완료" }] }
 9. { "type": "patch_exam_style", "style": { "title"?: "", "columns"?: 2, "headerStyle"?: "suneung|modern|clinic|minimal" } }

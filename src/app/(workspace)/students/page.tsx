@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowUpRight, Check, ChevronDown, SlidersHorizontal } from "lucide-react";
+import { ArrowUpRight, Check, ChevronDown, Copy, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { todayIso } from "@/core/data/seed-data";
 import {
@@ -13,12 +13,19 @@ import {
   isBlockEnabled,
   normalizeBlockConfig,
 } from "@/core/blocks/academy-blocks";
+import {
+  computeBooksProgressPct,
+  getTextbookPct,
+  resolveRecordTextbooks,
+  TEXTBOOK_ROLES,
+} from "@/core/utils/textbooks";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
 import { LearningBlocksModal } from "@/components/students/LearningBlocksModal";
 import type {
   AttendanceStatus,
   AttitudeStatus,
   HomeworkStatus,
+  TextbookProgress,
   VocabStatus,
 } from "@/core/types";
 
@@ -51,6 +58,7 @@ export default function UnifiedStudentsPage() {
   const [newStuGrade, setNewStuGrade] = useState("고1");
   const [newStuSchool, setNewStuSchool] = useState("");
   const [newStuClassId, setNewStuClassId] = useState(state.classes[0]?.id || "");
+  const [inlineNotice, setInlineNotice] = useState("");
 
   // When there are no classes or no students yet, automatically open AI Copilot with onboarding guidance
   useEffect(() => {
@@ -246,11 +254,27 @@ export default function UnifiedStudentsPage() {
                   onChange={e => setNewStuGrade(e.target.value)}
                   className="border-b border-[#D1D1D1] bg-transparent py-1.5 text-xs focus:border-black focus:outline-none"
                 >
-                  {["중1", "중2", "중3", "고1", "고2", "고3"].map(g => (
-                    <option key={g} value={g}>
-                      {g}
-                    </option>
-                  ))}
+                  <optgroup label="초등학교">
+                    {["초1", "초2", "초3", "초4", "초5", "초6"].map(g => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="중학교">
+                    {["중1", "중2", "중3"].map(g => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </optgroup>
+                  <optgroup label="고등학교">
+                    {["고1", "고2", "고3"].map(g => (
+                      <option key={g} value={g}>
+                        {g}
+                      </option>
+                    ))}
+                  </optgroup>
                 </select>
                 <input
                   type="text"
@@ -272,6 +296,18 @@ export default function UnifiedStudentsPage() {
       </AnimatePresence>
 
       {/* 1-Line AI Natural Language Batch Input */}
+      {inlineNotice && (
+        <div className="flex items-center justify-between border-l-2 border-accent bg-[#FAFAFA] px-3.5 py-2 text-xs text-black">
+          <span>{inlineNotice}</span>
+          <button
+            type="button"
+            onClick={() => setInlineNotice("")}
+            className="font-mono-tabular text-[10px] text-[#757575] hover:text-black"
+          >
+            닫기
+          </button>
+        </div>
+      )}
       <form
         onSubmit={handleAiBatch}
         className="flex items-center gap-3 border-b border-black pb-2.5"
@@ -383,11 +419,81 @@ export default function UnifiedStudentsPage() {
               const attitude = rec?.attitude || "";
               const vocabStatus = rec?.vocabStatus || "";
               const latestExam = rec?.exams?.[rec.exams.length - 1];
-              const pct =
-                rec && rec.totalPages > 0
-                  ? Math.min(100, Math.round((rec.completedPage / rec.totalPages) * 100))
-                  : 0;
+              const books = resolveRecordTextbooks(rec);
+              const editableBooks: TextbookProgress[] =
+                books.length > 0
+                  ? books
+                  : [
+                      {
+                        id: "tb-1",
+                        title: "",
+                        role: "정규수업",
+                        progressScope: "",
+                        nextHomework: "",
+                        completedPage: 0,
+                        totalPages: 180,
+                      },
+                    ];
+              const pct = computeBooksProgressPct(books);
               const isExpanded = expandedStudentId === stu.id;
+
+              const updateStudentBooks = (nextBooks: TextbookProgress[]) => {
+                upsertDailyDirect(stu.id, { textbooks: nextBooks });
+              };
+
+              const updateBookField = (bookId: string, patch: Partial<TextbookProgress>) => {
+                const nextBooks = editableBooks.map(tb => (tb.id === bookId ? { ...tb, ...patch } : tb));
+                updateStudentBooks(nextBooks);
+              };
+
+              const addBook = () => {
+                const nextBooks: TextbookProgress[] = [
+                  ...editableBooks,
+                  {
+                    id: `tb-${crypto.randomUUID().slice(0, 6)}`,
+                    title: "",
+                    role: editableBooks.length === 0 ? "정규수업" : "유형서",
+                    progressScope: "",
+                    nextHomework: "",
+                    completedPage: 0,
+                    totalPages: 180,
+                  },
+                ];
+                updateStudentBooks(nextBooks);
+              };
+
+              const removeBook = (bookId: string) => {
+                if (editableBooks.length <= 1) return;
+                updateStudentBooks(editableBooks.filter(tb => tb.id !== bookId));
+              };
+
+              const applyBooksToClass = () => {
+                const classmates = state.students.filter(s => s.classId === stu.classId && s.id !== stu.id);
+                for (const mate of classmates) {
+                  const mateRec = recordMap.get(mate.id);
+                  const mateBooks = resolveRecordTextbooks(mateRec);
+                  const synced: TextbookProgress[] = editableBooks.map((src, i) => {
+                    const existing =
+                      mateBooks.find(m => m.id === src.id || (src.title && m.title === src.title)) ||
+                      mateBooks[i];
+                    return {
+                      id: existing?.id || `tb-${crypto.randomUUID().slice(0, 6)}`,
+                      title: src.title,
+                      role: src.role,
+                      progressScope: src.progressScope || existing?.progressScope || "",
+                      nextHomework: src.nextHomework || existing?.nextHomework || "",
+                      completedPage: src.completedPage || existing?.completedPage || 0,
+                      totalPages: src.totalPages || 180,
+                    };
+                  });
+                  upsertDailyDirect(mate.id, { textbooks: synced });
+                }
+                setInlineNotice(
+                  classmates.length > 0
+                    ? `같은 반 ${classmates.length}명에게 교재 구성(${editableBooks.length}권)을 적용했습니다.`
+                    : "같은 반에 다른 학생이 없습니다."
+                );
+              };
 
               return (
                 <React.Fragment key={stu.id}>
@@ -518,21 +624,51 @@ export default function UnifiedStudentsPage() {
                       if (b.id === "progress") {
                         return (
                           <td key={b.id} className="px-3 py-3.5">
-                            <div className="max-w-[190px]">
-                              <div className="flex items-center justify-between text-[11px]">
-                                <span className="truncate font-medium text-black">
-                                  {rec?.bookTitle || "교재 미지정"}
-                                </span>
-                                <span className="font-mono-tabular text-[10px] text-accent">
-                                  {pct}%
-                                </span>
-                              </div>
-                              <div className="mt-1 h-[2px] w-full bg-[#E8E8E8]">
-                                <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
-                              </div>
-                              <div className="mt-1 truncate text-[10px] text-[#757575]">
-                                {rec?.progressScope || "오늘 진도 미입력"}
-                              </div>
+                            <div className="max-w-[210px] space-y-1.5">
+                              {books.length <= 1 ? (
+                                <>
+                                  <div className="flex items-center justify-between gap-2 text-[11px]">
+                                    <span className="truncate font-medium text-black">
+                                      {books[0]?.title || "교재 미지정"}
+                                    </span>
+                                    <span className="shrink-0 font-mono-tabular text-[10px] text-accent">
+                                      {pct}%
+                                    </span>
+                                  </div>
+                                  <div className="h-[2px] w-full bg-[#E8E8E8]">
+                                    <div className="h-full bg-accent" style={{ width: `${pct}%` }} />
+                                  </div>
+                                  <div className="truncate text-[10px] text-[#757575]">
+                                    {books[0]?.progressScope || "클릭해 교재 · 진도 입력"}
+                                  </div>
+                                </>
+                              ) : (
+                                <>
+                                  {books.slice(0, 2).map(tb => {
+                                    const tbPct = getTextbookPct(tb);
+                                    return (
+                                      <div key={tb.id}>
+                                        <div className="flex items-center justify-between gap-2 text-[10.5px]">
+                                          <span className="truncate font-medium text-black">
+                                            {tb.title}
+                                          </span>
+                                          <span className="shrink-0 font-mono-tabular text-[9.5px] text-accent">
+                                            {tbPct}%
+                                          </span>
+                                        </div>
+                                        <div className="mt-0.5 h-[2px] w-full bg-[#E8E8E8]">
+                                          <div className="h-full bg-accent" style={{ width: `${tbPct}%` }} />
+                                        </div>
+                                      </div>
+                                    );
+                                  })}
+                                  {books.length > 2 && (
+                                    <div className="font-mono-tabular text-[9.5px] text-[#757575]">
+                                      +{books.length - 2}권 더 있음
+                                    </div>
+                                  )}
+                                </>
+                              )}
                             </div>
                           </td>
                         );
@@ -678,55 +814,147 @@ export default function UnifiedStudentsPage() {
 
                   {isExpanded && (
                     <tr className="bg-[#FAFAFA]">
-                      <td colSpan={totalColCount} className="px-6 py-4">
+                      <td colSpan={totalColCount} className="space-y-4 px-6 py-4">
+                        {progressEnabled && (
+                          <div className="space-y-2.5 border border-[#E5E5E5] bg-white p-4">
+                            <div className="flex flex-wrap items-center justify-between gap-2 border-b border-[#EFEFEF] pb-2">
+                              <div className="font-mono-tabular text-[10px] font-semibold text-black">
+                                TEXTBOOKS &amp; PROGRESS · 진행 교재 ({editableBooks.length}권)
+                              </div>
+                              <div className="flex items-center gap-2">
+                                <button
+                                  type="button"
+                                  onClick={applyBooksToClass}
+                                  className="inline-flex items-center gap-1 border border-[#D4D4D4] px-2.5 py-1 text-[10.5px] text-[#555555] hover:border-black hover:text-black"
+                                >
+                                  <Copy size={11} /> 같은 반 전체 적용
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={addBook}
+                                  className="inline-flex items-center gap-1 bg-black px-2.5 py-1 font-mono-tabular text-[10.5px] font-medium text-white hover:bg-accent-hover hover:text-accent-hover-fg"
+                                >
+                                  <Plus size={11} /> 교재 추가
+                                </button>
+                              </div>
+                            </div>
+
+                            <div className="space-y-2.5">
+                              {editableBooks.map((tb, tbIdx) => {
+                                const tbPct = getTextbookPct(tb);
+                                return (
+                                  <div
+                                    key={tb.id}
+                                    className="grid items-end gap-3 border-b border-[#F3F3F3] pb-2.5 last:border-b-0 last:pb-0 sm:grid-cols-12"
+                                  >
+                                    <div className="sm:col-span-3">
+                                      <label className="block font-mono-tabular text-[9.5px] text-[#A9A9A9]">
+                                        교재 {tbIdx + 1} 이름
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={tb.title}
+                                        onChange={e => updateBookField(tb.id, { title: e.target.value })}
+                                        placeholder="예: 개념원리, 쎈 공통수학1"
+                                        className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs font-medium text-black focus:border-black focus:outline-none"
+                                      />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                      <label className="block font-mono-tabular text-[9.5px] text-[#A9A9A9]">
+                                        구분
+                                      </label>
+                                      <select
+                                        value={tb.role || "정규수업"}
+                                        onChange={e => updateBookField(tb.id, { role: e.target.value })}
+                                        className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs focus:border-black focus:outline-none"
+                                      >
+                                        {TEXTBOOK_ROLES.map(role => (
+                                          <option key={role} value={role}>
+                                            {role}
+                                          </option>
+                                        ))}
+                                      </select>
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                      <label className="block font-mono-tabular text-[9.5px] text-[#A9A9A9]">
+                                        오늘 진도
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={tb.progressScope}
+                                        onChange={e =>
+                                          updateBookField(tb.id, { progressScope: e.target.value })
+                                        }
+                                        placeholder="p.64~72 이차함수"
+                                        className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs focus:border-black focus:outline-none"
+                                      />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                      <label className="block font-mono-tabular text-[9.5px] text-[#A9A9A9]">
+                                        다음 숙제
+                                      </label>
+                                      <input
+                                        type="text"
+                                        value={tb.nextHomework}
+                                        onChange={e =>
+                                          updateBookField(tb.id, { nextHomework: e.target.value })
+                                        }
+                                        placeholder="p.73~78 짝수번"
+                                        className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs focus:border-black focus:outline-none"
+                                      />
+                                    </div>
+                                    <div className="sm:col-span-2">
+                                      <label className="flex items-center justify-between font-mono-tabular text-[9.5px] text-[#A9A9A9]">
+                                        <span>완료 / 전체 p</span>
+                                        <span className="font-semibold text-accent">{tbPct}%</span>
+                                      </label>
+                                      <div className="mt-1 flex items-center gap-1 border-b border-[#D1D1D1] py-1 focus-within:border-black">
+                                        <input
+                                          type="number"
+                                          min={0}
+                                          value={tb.completedPage}
+                                          onChange={e =>
+                                            updateBookField(tb.id, {
+                                              completedPage: Math.max(0, Number(e.target.value) || 0),
+                                            })
+                                          }
+                                          className="w-1/2 bg-transparent font-mono-tabular text-xs font-medium text-black focus:outline-none"
+                                        />
+                                        <span className="text-[10px] text-[#A9A9A9]">/</span>
+                                        <input
+                                          type="number"
+                                          min={1}
+                                          value={tb.totalPages}
+                                          onChange={e =>
+                                            updateBookField(tb.id, {
+                                              totalPages: Math.max(1, Number(e.target.value) || 1),
+                                            })
+                                          }
+                                          className="w-1/2 bg-transparent font-mono-tabular text-xs text-[#555555] focus:outline-none"
+                                        />
+                                      </div>
+                                    </div>
+                                    <div className="flex justify-end sm:col-span-1">
+                                      {editableBooks.length > 1 && (
+                                        <button
+                                          type="button"
+                                          onClick={() => removeBook(tb.id)}
+                                          className="p-1 text-[#A9A9A9] hover:text-black"
+                                          title="교재 삭제"
+                                          aria-label="교재 삭제"
+                                        >
+                                          <Trash2 size={13} />
+                                        </button>
+                                      )}
+                                    </div>
+                                  </div>
+                                );
+                              })}
+                            </div>
+                          </div>
+                        )}
+
                         <div className="grid gap-4 sm:grid-cols-4">
-                          {progressEnabled && (
-                            <>
-                              <div>
-                                <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
-                                  TODAY SCOPE
-                                </label>
-                                <input
-                                  type="text"
-                                  value={rec?.progressScope || ""}
-                                  onChange={e =>
-                                    upsertDailyDirect(stu.id, { progressScope: e.target.value })
-                                  }
-                                  placeholder="p.64~72 이차함수"
-                                  className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs focus:border-black focus:outline-none"
-                                />
-                              </div>
-                              <div>
-                                <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
-                                  NEXT HOMEWORK
-                                </label>
-                                <input
-                                  type="text"
-                                  value={rec?.nextHomework || ""}
-                                  onChange={e =>
-                                    upsertDailyDirect(stu.id, { nextHomework: e.target.value })
-                                  }
-                                  placeholder="p.73~78 짝수번"
-                                  className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 text-xs focus:border-black focus:outline-none"
-                                />
-                              </div>
-                              <div>
-                                <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">
-                                  COMPLETED PAGE
-                                </label>
-                                <input
-                                  type="number"
-                                  value={rec?.completedPage ?? 0}
-                                  onChange={e =>
-                                    upsertDailyDirect(stu.id, {
-                                      completedPage: Number(e.target.value) || 0,
-                                    })
-                                  }
-                                  className="mt-1 w-full border-b border-[#D1D1D1] bg-transparent py-1 font-mono-tabular text-xs focus:border-black focus:outline-none"
-                                />
-                              </div>
-                            </>
-                          )}
                           {wrongClinicEnabled && (
                             <div>
                               <label className="font-mono-tabular text-[10px] text-[#A9A9A9]">

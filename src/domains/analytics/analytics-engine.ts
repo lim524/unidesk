@@ -1,4 +1,5 @@
 import dayjs from "dayjs";
+import { computeBooksProgressPct, resolveRecordTextbooks } from "@/core/utils/textbooks";
 import type {
   AcademyClass,
   DailyLearningRecord,
@@ -133,8 +134,9 @@ function recordWrongScore(r: DailyLearningRecord): number | null {
 }
 
 function recordProgressScore(r: DailyLearningRecord): number | null {
-  if (!r.totalPages || r.totalPages <= 0 || r.completedPage <= 0) return null;
-  return clamp(Math.round((r.completedPage / r.totalPages) * 100), 0, 100);
+  const books = resolveRecordTextbooks(r).filter(b => b.totalPages > 0 && b.completedPage > 0);
+  if (books.length === 0) return null;
+  return clamp(computeBooksProgressPct(books), 0, 100);
 }
 
 export function computeStudentAnalytics(params: {

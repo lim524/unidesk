@@ -622,6 +622,7 @@ export function createInitialSeedState(): UnideskState {
     templates,
     documents,
     problems,
+    savedExamPapers: [],
     examPaperStyle,
     kakaoJobs,
     memos: [],

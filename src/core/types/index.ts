@@ -72,6 +72,16 @@ export interface ExamScore {
   scope?: string;
 }
 
+export interface TextbookProgress {
+  id: string;
+  title: string;
+  role?: string;
+  progressScope: string;
+  nextHomework: string;
+  completedPage: number;
+  totalPages: number;
+}
+
 export interface DailyLearningRecord {
   id: string;
   studentId: string;
@@ -88,6 +98,7 @@ export interface DailyLearningRecord {
   nextHomework: string;
   completedPage: number;
   totalPages: number;
+  textbooks?: TextbookProgress[];
   memo: string;
   attitude?: AttitudeStatus;
   vocabStatus?: VocabStatus;
@@ -268,16 +279,28 @@ export interface DocumentInstance {
 
 // ---------- AI Problem & Twin Exam Studio ----------
 
+export type ProblemSourceCategory =
+  | "workbook"
+  | "mock_exam"
+  | "school_exam"
+  | "custom"
+  | "generated";
+
 export interface MathProblemItem {
   id: string;
   title: string;
   grade: 1 | 2 | 3;
+  /** Full Korean grade label: 초1~초6, 중1~중3, 고1~고3 */
+  gradeLabel?: string;
   subject: string;
   unit: string;
   difficulty: "하" | "중" | "상" | "킬러";
   points: string;
-  sourceKind: "twin" | "modified" | "original" | "ocr" | "clinic";
+  sourceKind: "twin" | "modified" | "synthesis" | "original" | "ocr" | "clinic";
+  sourceCategory?: ProblemSourceCategory;
   sourceLabel: string;
+  sourceFileName?: string;
+  parentProblemIds?: string[];
   question: string;
   boxContent: string;
   choices: string[];
@@ -287,6 +310,17 @@ export interface MathProblemItem {
   figureImageUrl?: string;
   verificationStatus: "pending" | "verified" | "warning" | "manual_checked";
   verificationNote?: string;
+  createdAt: string;
+}
+
+export interface SavedExamPaper {
+  id: string;
+  title: string;
+  gradeLabel: string;
+  subject: string;
+  transformKind: "twin" | "modified" | "synthesis" | "clinic";
+  referenceSummary?: string;
+  problems: MathProblemItem[];
   createdAt: string;
 }
 
@@ -452,6 +486,16 @@ export type AiActionPayload =
       progressScope?: string;
       nextHomework?: string;
       completedPage?: number;
+      totalPages?: number;
+      textbooks?: Array<{
+        id?: string;
+        title: string;
+        role?: string;
+        progressScope?: string;
+        nextHomework?: string;
+        completedPage?: number;
+        totalPages?: number;
+      }>;
       memo?: string;
       attitude?: AttitudeStatus;
       vocabStatus?: VocabStatus;
@@ -610,6 +654,7 @@ export interface UnideskState {
   templates: UniversalTemplate[];
   documents: DocumentInstance[];
   problems: MathProblemItem[];
+  savedExamPapers?: SavedExamPaper[];
   examPaperStyle: ExamPaperStyle;
   kakaoJobs: KakaoJob[];
   memos: WorkspaceMemo[];

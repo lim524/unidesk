@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { AuthProvider } from "@/core/auth/AuthProvider";
 import { buildAccentBootstrapScript } from "@/core/theme/accent-presets";
+import "katex/dist/katex.min.css";
 import "./globals.css";
 
 export const metadata: Metadata = {

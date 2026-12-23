@@ -17,6 +17,11 @@ import {
   isBlockShownInReport,
   normalizeBlockConfig,
 } from "@/core/blocks/academy-blocks";
+import {
+  computeBooksProgressPct,
+  getTextbookPct,
+  resolveRecordTextbooks,
+} from "@/core/utils/textbooks";
 
 interface RendererProps {
   template: UniversalTemplate;
@@ -203,19 +208,21 @@ function resolveChartSeries(
     return rows;
   }
 
-  // progress
+  // progress (supports multiple textbooks per record)
   const rows = sorted
-    .filter(r => r.completedPage > 0 && r.totalPages > 0)
-    .slice(-limit)
     .map(r => {
-      const pct = Math.min(100, Math.round((r.completedPage / r.totalPages) * 100));
+      const books = resolveRecordTextbooks(r).filter(b => b.completedPage > 0 && b.totalPages > 0);
+      if (books.length === 0) return null;
+      const pct = computeBooksProgressPct(books);
       return {
         label: r.date.slice(5),
-        subLabel: `p.${r.completedPage}`,
+        subLabel: books.length > 1 ? `${books.length}권 평균` : `p.${books[0].completedPage}`,
         value: pct,
         displayValue: `${pct}%`,
       };
-    });
+    })
+    .filter((x): x is NonNullable<typeof x> => Boolean(x))
+    .slice(-limit);
   return rows;
 }
 
@@ -842,10 +849,22 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
     const fullHistory = studentHistory.length > 0 ? studentHistory : record ? [record] : [];
     const latestRec = record || fullHistory[fullHistory.length - 1];
     const reportDateStr = (latestRec?.date || "2026-12-15").replaceAll("-", ".");
-    const progressPct =
-      latestRec && latestRec.totalPages > 0
-        ? Math.min(100, Math.round((latestRec.completedPage / latestRec.totalPages) * 100))
-        : 65;
+    const resolvedBooks = resolveRecordTextbooks(latestRec);
+    const displayBooks =
+      resolvedBooks.length > 0
+        ? resolvedBooks
+        : [
+            {
+              id: "tb-sample-1",
+              title: "쎈 공통수학1",
+              role: "정규수업",
+              progressScope: "p.64~72 (이차방정식과 이차함수)",
+              nextHomework: "p.73~78 B단계 짝수번",
+              completedPage: 72,
+              totalPages: 180,
+            },
+          ];
+    const progressPct = resolvedBooks.length > 0 ? computeBooksProgressPct(resolvedBooks) : 65;
 
     const allExams = fullHistory.flatMap(r => r.exams.map(e => ({ ...e, date: r.date })));
     const todayExam = latestRec?.exams?.[latestRec.exams.length - 1];
@@ -1185,29 +1204,16 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
               return (
                 <div
                   key={sec.id}
-                  className="flex items-center justify-between border-b-[1.5px] border-[#191F28] pb-3.5"
+                  className="flex items-baseline justify-between border-b-[1.5px] border-[#191F28] pb-3.5"
                 >
-                  <div className="flex items-center gap-2">
-                    <span
-                      className="rounded-full border px-2.5 py-0.5 text-[9.5px] font-extrabold tracking-[0.04em]"
-                      style={{ borderColor: "#93C5FD", color: accent, backgroundColor: "#F8FBFF" }}
-                    >
-                      {branding.badgeText || "DAILY REPORT"}
-                    </span>
-                    <span className="text-[12.5px] font-extrabold" style={{ color: accent }}>
-                      {resolvedTitle}
+                  <div className="text-[14px] font-extrabold text-[#191F28]">
+                    {ctx.studentName}{" "}
+                    <span className="text-[11px] font-semibold text-[#6B7684]">
+                      ({student?.grade || "고1"} · {ctx.className})
                     </span>
                   </div>
-                  <div className="text-right">
-                    <div className="text-[13px] font-extrabold text-[#191F28]">
-                      {ctx.studentName}{" "}
-                      <span className="text-[11px] font-semibold text-[#6B7684]">
-                        ({student?.grade || "고1"} · {ctx.className})
-                      </span>
-                    </div>
-                    <div className="font-mono-tabular text-[10px] font-medium text-[#8B95A1]">
-                      수업일: {reportDateStr}
-                    </div>
+                  <div className="font-mono-tabular text-[10.5px] font-medium text-[#8B95A1]">
+                    수업일: {reportDateStr}
                   </div>
                 </div>
               );
@@ -1552,66 +1558,78 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
                           <th className="px-3.5 py-2.5">부여된 다음 과제</th>
                         </tr>
                       </thead>
-                      <tbody>
-                        <tr className="align-top">
-                          <td className="px-3.5 py-3">
-                            <div className="font-extrabold text-[#191F28]">
-                              {latestRec?.bookTitle || "쎈 공통수학1"}
-                            </div>
-                            <div className="mt-0.5 text-[10px] text-[#8B95A1]">
-                              {student?.grade || "고1"} 정규과정
-                            </div>
-                          </td>
-                          <td className="px-2.5 py-3 text-center">
-                            <span
-                              className="inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold"
-                              style={{ backgroundColor: "#EFF6FF", color: accent }}
-                            >
-                              정규수업
-                            </span>
-                          </td>
-                          <td className="px-3 py-3">
-                            <div className="flex items-start justify-between gap-2">
-                              <span className="font-semibold leading-relaxed text-[#191F28]">
-                                {latestRec?.progressScope || "p.64~72 (이차방정식과 이차함수)"}
-                              </span>
-                              <span
-                                className="shrink-0 rounded px-1.5 py-0.5 font-mono-tabular text-[9.5px] font-extrabold"
-                                style={{ backgroundColor: "#EFF6FF", color: accent }}
-                              >
-                                {progressPct}%
-                              </span>
-                            </div>
-                          </td>
-                          <td className="px-3.5 py-3 font-semibold leading-relaxed text-[#191F28]">
-                            {latestRec?.nextHomework || "p.73~78 B단계 짝수번"}
-                          </td>
-                        </tr>
+                      <tbody className="divide-y divide-[#F2F4F6]">
+                        {displayBooks.map(tb => {
+                          const tbPct = getTextbookPct(tb);
+                          return (
+                            <tr key={tb.id} className="align-top">
+                              <td className="px-3.5 py-3">
+                                <div className="font-extrabold text-[#191F28]">{tb.title}</div>
+                                <div className="mt-0.5 text-[10px] text-[#8B95A1]">
+                                  {student?.grade || "고1"} {tb.role || "정규수업"}
+                                </div>
+                              </td>
+                              <td className="px-2.5 py-3 text-center">
+                                <span
+                                  className="inline-block rounded-full px-2.5 py-0.5 text-[10px] font-bold"
+                                  style={{ backgroundColor: "#EFF6FF", color: accent }}
+                                >
+                                  {tb.role || "정규수업"}
+                                </span>
+                              </td>
+                              <td className="px-3 py-3">
+                                <div className="flex items-start justify-between gap-2">
+                                  <span className="font-semibold leading-relaxed text-[#191F28]">
+                                    {tb.progressScope || "진도 범위 미입력"}
+                                  </span>
+                                  <span
+                                    className="shrink-0 rounded px-1.5 py-0.5 font-mono-tabular text-[9.5px] font-extrabold"
+                                    style={{ backgroundColor: "#EFF6FF", color: accent }}
+                                  >
+                                    {tbPct}%
+                                  </span>
+                                </div>
+                              </td>
+                              <td className="px-3.5 py-3 font-semibold leading-relaxed text-[#191F28]">
+                                {tb.nextHomework || "—"}
+                              </td>
+                            </tr>
+                          );
+                        })}
                       </tbody>
                     </table>
 
-                    {/* Cumulative textbook progress bar inside card */}
+                    {/* Cumulative textbook progress bars inside card */}
                     <div className="border-t border-[#F2F4F6] bg-[#FCFDFF] px-3.5 py-3">
                       <div className="flex items-center justify-between text-[10.5px]">
                         <span className="flex items-center gap-1.5 font-bold text-[#191F28]">
                           <span className="inline-block h-[2px] w-2.5" style={{ backgroundColor: accent }} />
                           교재별 누적 완성도
                         </span>
-                        <span className="text-[10px] text-[#8B95A1]">진행 교재 1권 · 페이지 기준</span>
+                        <span className="text-[10px] text-[#8B95A1]">
+                          진행 교재 {displayBooks.length}권 · 페이지 기준
+                        </span>
                       </div>
-                      <div className="mt-2 flex items-center gap-3 text-[11px]">
-                        <span className="w-32 shrink-0 truncate font-bold text-[#333D4B]">
-                          {latestRec?.bookTitle || "쎈 공통수학1"}
-                        </span>
-                        <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#E5E8EB]">
-                          <div
-                            className="h-full rounded-full"
-                            style={{ width: `${progressPct}%`, backgroundColor: accent }}
-                          />
-                        </div>
-                        <span className="w-24 shrink-0 text-right font-mono-tabular text-[10.5px] font-semibold text-[#6B7684]">
-                          {latestRec?.completedPage || 72}/{latestRec?.totalPages || 180}p · {progressPct}%
-                        </span>
+                      <div className="mt-2 space-y-2">
+                        {displayBooks.map(tb => {
+                          const tbPct = getTextbookPct(tb);
+                          return (
+                            <div key={tb.id} className="flex items-center gap-3 text-[11px]">
+                              <span className="w-32 shrink-0 truncate font-bold text-[#333D4B]">
+                                {tb.title}
+                              </span>
+                              <div className="h-2 flex-1 overflow-hidden rounded-full bg-[#E5E8EB]">
+                                <div
+                                  className="h-full rounded-full"
+                                  style={{ width: `${tbPct}%`, backgroundColor: accent }}
+                                />
+                              </div>
+                              <span className="w-24 shrink-0 text-right font-mono-tabular text-[10.5px] font-semibold text-[#6B7684]">
+                                {tb.completedPage}/{tb.totalPages}p · {tbPct}%
+                              </span>
+                            </div>
+                          );
+                        })}
                       </div>
                     </div>
                   </div>
@@ -1799,8 +1817,11 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
                           다음 수업 과제
                         </span>
                         <span className="truncate font-bold text-[#191F28]">
-                          [{latestRec?.bookTitle || "쎈 공통수학1"}]{" "}
-                          {latestRec?.nextHomework || String(customValues.next_goal || "오답 정리 및 B단계 풀이")}
+                          {displayBooks
+                            .filter(tb => tb.nextHomework.trim())
+                            .map(tb => `[${tb.title}] ${tb.nextHomework}`)
+                            .join(" · ") ||
+                            `[${displayBooks[0]?.title || "쎈 공통수학1"}] ${String(customValues.next_goal || "오답 정리 및 B단계 풀이")}`}
                         </span>
                       </div>
                     )}
