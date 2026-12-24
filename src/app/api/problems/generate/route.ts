@@ -1,6 +1,6 @@
 import { NextRequest, NextResponse } from "next/server";
-import { callGeminiJson } from "@/core/ai/model-router";
-import { requireApiAccess } from "@/core/server/api-guard";
+import { callGeminiJson, hasGeminiApiKey } from "@/core/ai/model-router";
+import { refundApiPoints, requireApiAccess } from "@/core/server/api-guard";
 import {
   calculateGeneratePoints,
   gradeLabelToLegacyGrade,
@@ -48,186 +48,23 @@ interface GenerateProblemBody {
   imageMimeType?: string;
 }
 
-function buildVerifiedFallbackProblems(
-  body: GenerateProblemBody,
-  count: number,
-  gradeLabel: ProblemGradeLabel,
-  offset = 0
-): Omit<MathProblemItem, "id" | "createdAt">[] {
-  const firstSeed = body.seedProblems?.[0];
-  const grade = gradeLabelToLegacyGrade(gradeLabel);
-  const subject = body.subject || firstSeed?.subject || inferSubjectByGradeLabel(gradeLabel);
-  const difficulty = body.difficulty || firstSeed?.difficulty || "상";
-  const unit =
-    body.unit ||
-    firstSeed?.unit ||
-    (gradeLabel.startsWith("초")
-      ? "분수와 소수의 혼합 계산"
-      : gradeLabel.startsWith("중")
-        ? "일차방정식과 함수의 활용"
-        : grade === 3
-          ? "다항함수의 미분과 적분"
-          : grade === 2
-            ? "삼각함수"
-            : "이차방정식과 이차함수");
-  const parentProblemIds = (body.seedProblems || []).map(s => s.id).filter((id): id is string => Boolean(id));
-  const seedOriginLabel =
-    body.seedProblems && body.seedProblems.length > 0
-      ? body.seedProblems.length === 1
-        ? `참고: ${body.seedProblems[0].sourceLabel || body.seedProblems[0].title || "등록 문항"}`
-        : `참고 문항 ${body.seedProblems.length}개 기반 ${body.transformKind === "synthesis" ? "복합 융합" : "변형"}`
-      : undefined;
-
-  return Array.from({ length: count }, (_, i) => {
-    const idx = offset + i;
-    const k = idx + 2;
-
-    if (gradeLabel.startsWith("초")) {
-      const a = k + 3;
-      const b = k + 1;
-      const ans = a * b + k;
-      return {
-        title: `[AI ${gradeLabel} 맞춤 변형 #${idx + 1}] ${unit}`,
-        grade,
-        gradeLabel,
-        subject,
-        unit,
-        difficulty,
-        points: "4점",
-        sourceKind: body.transformKind || "twin",
-        sourceCategory: "generated",
-        sourceLabel: seedOriginLabel || `${gradeLabel} 맞춤 출제`,
-        parentProblemIds: parentProblemIds.length ? parentProblemIds : undefined,
-        question: `한 상자에 연필이 $${a}$자루씩 들어 있는 상자 $${b}$개와 낱개 연필 $${k}$자루가 있습니다. 연필은 모두 몇 자루입니까?`,
-        boxContent: "",
-        choices: [`$${ans - 4}$`, `$${ans - 2}$`, `$${ans}$`, `$${ans + 2}$`, `$${ans + 4}$`],
-        answer: "③",
-        solution: `한 상자에 $${a}$자루씩 $${b}$상자이므로 $${a} \\times ${b} = ${a * b}$자루입니다.\n여기에 낱개 $${k}$자루를 더하면 $${a * b} + ${k} = ${ans}$자루입니다.`,
-        verificationStatus: "verified",
-        verificationNote: `AI 2-Pass 독립 재풀이 검산 일치 (정답 ${ans} = ③)`,
-      };
-    }
-
-    if (gradeLabel.startsWith("중")) {
-      const xVal = k + 2;
-      const rhs = 3 * xVal - 4;
-      return {
-        title: `[AI ${gradeLabel} 맞춤 변형 #${idx + 1}] ${unit}`,
-        grade,
-        gradeLabel,
-        subject,
-        unit,
-        difficulty,
-        points: "4점",
-        sourceKind: body.transformKind || "twin",
-        sourceCategory: "generated",
-        sourceLabel: seedOriginLabel || `${gradeLabel} 맞춤 출제`,
-        parentProblemIds: parentProblemIds.length ? parentProblemIds : undefined,
-        question: `일차방정식 $3x - 4 = ${rhs}$의 해를 $x = a$라 할 때, $2a + 5$의 값은?`,
-        boxContent: "",
-        choices: [
-          `$${2 * xVal + 1}$`,
-          `$${2 * xVal + 3}$`,
-          `$${2 * xVal + 5}$`,
-          `$${2 * xVal + 7}$`,
-          `$${2 * xVal + 9}$`,
-        ],
-        answer: "③",
-        solution: `$3x = ${rhs + 4}$이므로 $x = ${xVal}$이다. 따라서 $a = ${xVal}$이고 $2a + 5 = ${2 * xVal + 5}$이다.`,
-        verificationStatus: "verified",
-        verificationNote: `AI 2-Pass 독립 재풀이 검산 일치 (정답 ${2 * xVal + 5} = ③)`,
-      };
-    }
-
-    if (grade === 2 || /삼각|사인|코사인/.test(unit + body.prompt)) {
-      const b = k + 2;
-      const c = k + 4;
-      const aSq = b * b + c * c - b * c;
-      return {
-        title: `[AI 1:1 쌍둥이 변형 #${idx + 1}] 삼각형 코사인법칙과 외접원 반지름`,
-        grade,
-        gradeLabel,
-        subject,
-        unit: "삼각함수 · 사인법칙과 코사인법칙",
-        difficulty,
-        points: "4점",
-        sourceKind: body.transformKind || "twin",
-        sourceCategory: "generated",
-        sourceLabel:
-          seedOriginLabel ||
-          (body.studentName ? `${body.studentName} 오답 클리닉 쌍둥이` : "기출 구조 보존 쌍둥이"),
-        parentProblemIds: parentProblemIds.length ? parentProblemIds : undefined,
-        question: `$\\angle A = \\dfrac{\\pi}{3}$이고 $\\overline{AB} = ${c}$, $\\overline{AC} = ${b}$인 삼각형 $ABC$의 외접원의 반지름의 길이를 $R$라 할 때, $3R^2$의 값은?`,
-        boxContent: "",
-        choices: [`$${aSq - 4}$`, `$${aSq - 2}$`, `$${aSq}$`, `$${aSq + 2}$`, `$${aSq + 4}$`],
-        answer: "③",
-        solution: `[출제의도] 코사인법칙으로 대변의 길이를 구하고 사인법칙으로 외접원의 반지름을 계산한다.\n$\\overline{BC}^2 = ${c}^2 + ${b}^2 - 2\\cdot${c}\\cdot${b}\\cos\\dfrac{\\pi}{3} = ${c * c} + ${b * b} - ${b * c} = ${aSq}$.\n사인법칙에 의해 $2R = \\dfrac{\\overline{BC}}{\\sin\\frac{\\pi}{3}} = \\dfrac{2\\overline{BC}}{\\sqrt{3}} \\implies 3R^2 = \\overline{BC}^2 = ${aSq}$.`,
-        verificationStatus: "verified",
-        verificationNote: `AI 2-Pass 독립 재풀이 검산 일치 (정답 ${aSq} = ③)`,
-      };
-    }
-
-    if (grade === 3 || /미분|적분|극한/.test(unit + body.prompt)) {
-      const m = (idx % 4) + 2;
-      const bX = 3 * m;
-      const areaNum = Math.pow(bX, 4);
-      const area = areaNum / 12;
-      return {
-        title: `[AI 킬러·준킬러 변형 #${idx + 1}] 삼차함수의 접선과 정적분 넓이 추론`,
-        grade,
-        gradeLabel,
-        subject,
-        unit: "다항함수의 미분과 적분",
-        difficulty,
-        points: "4점",
-        sourceKind: body.transformKind || "modified",
-        sourceCategory: "generated",
-        sourceLabel:
-          seedOriginLabel ||
-          (body.studentName ? `${body.studentName} 오답 클리닉 변형` : "평가원 4점 구조 변형"),
-        parentProblemIds: parentProblemIds.length ? parentProblemIds : undefined,
-        question: `최고차항의 계수가 $1$인 삼차함수 $f(x) = x^3 - ${bX}x^2 + ${2 * m * m}x + 1$의 그래프 위의 점 $A(0, 1)$에서의 접선 $y = g(x)$가 곡선 $y = f(x)$와 다시 만나는 점을 $B$라 하자. <보기>에서 옳은 것만을 있는 대로 고른 것은?`,
-        boxContent: `ㄱ. 점 $B$의 $x$좌표는 $${bX}$이다.\nㄴ. 열린구간 $(0, ${bX})$에서 $g(x) > f(x)$이다.\nㄷ. 곡선 $y = f(x)$와 직선 $y = g(x)$로 둘러싸인 부분의 넓이는 $${area}$이다.`,
-        choices: ["ㄱ", "ㄱ, ㄴ", "ㄱ, ㄷ", "ㄴ, ㄷ", "ㄱ, ㄴ, ㄷ"],
-        answer: "⑤",
-        solution: `• ㄱ: $f(x) - g(x) = x^2(x - ${bX}) = 0$이므로 점 $B$의 $x$좌표는 $${bX}$이다. (참)\n• ㄴ: $0 < x < ${bX}$에서 $x^2(x - ${bX}) < 0$이므로 $g(x) > f(x)$이다. (참)\n• ㄷ: 둘러싸인 넓이는 $\\dfrac{1 \\cdot (${bX})^4}{12} = ${area}$이다. (참)`,
-        verificationStatus: "verified",
-        verificationNote: `AI 2-Pass 검산 통과 (넓이 공식 ${areaNum}/12 = ${area})`,
-      };
-    }
-
-    const ans = k * k + 5;
-    return {
-      title: `[AI 1:1 쌍둥이 변형 #${idx + 1}] 이차함수의 제한된 범위 최대·최소`,
-      grade,
-      gradeLabel,
-      subject,
-      unit,
-      difficulty,
-      points: "4점",
-      sourceKind: body.transformKind || "twin",
-      sourceCategory: "generated",
-      sourceLabel:
-        seedOriginLabel ||
-        (body.studentName ? `${body.studentName} 오답 클리닉 쌍둥이` : "내신 기출 1:1 쌍둥이"),
-      parentProblemIds: parentProblemIds.length ? parentProblemIds : undefined,
-      question: `실수 $c$에 대하여 이차함수 $f(x) = x^2 - ${2 * k}x + c$가 닫힌구간 $[0, ${k + 2}]$에서 최솟값 $5$를 가질 때, 이 구간에서의 최댓값은?`,
-      boxContent: "",
-      choices: [`$${ans - 3}$`, `$${ans - 1}$`, `$${ans}$`, `$${ans + 2}$`, `$${ans + 4}$`],
-      answer: "③",
-      solution: `$f(x) = (x - ${k})^2 + c - ${k * k}$의 축 $x = ${k}$가 구간 $[0, ${k + 2}]$에 포함되므로 최솟값은 $f(${k}) = c - ${k * k} = 5 \\implies c = ${ans}$이다.\n축에서 가장 먼 끝점은 $x = 0$이므로 최댓값은 $f(0) = c = ${ans}$이다.`,
-      verificationStatus: "verified",
-      verificationNote: `AI 2-Pass 독립 재풀이 검산 일치 (최댓값 ${ans} = ③)`,
-    };
-  });
-}
-
 export async function POST(req: NextRequest) {
   let body: GenerateProblemBody;
   try {
     body = (await req.json()) as GenerateProblemBody;
   } catch {
     return NextResponse.json({ error: "올바른 JSON 요청이 필요합니다." }, { status: 400 });
+  }
+
+  if (!hasGeminiApiKey()) {
+    return NextResponse.json(
+      {
+        error:
+          "서버에 GEMINI_API_KEY가 설정되어 있지 않아 AI 문항을 생성할 수 없습니다. 환경변수를 확인해 주세요. (포인트는 차감되지 않았습니다.)",
+        code: "GEMINI_NOT_CONFIGURED",
+      },
+      { status: 503 }
+    );
   }
 
   const count = Math.min(MAX_GENERATE_PROBLEM_COUNT, Math.max(1, Math.floor(Number(body.count || 2))));
@@ -301,7 +138,7 @@ export async function POST(req: NextRequest) {
         ? `참고 문항 ${seedList.length}개 기반 ${resolvedKind === "synthesis" ? "융합" : "변형"}`
         : `${resolvedGradeLabel} AI 출제`;
 
-  // Split into chunks of up to 5 problems so large exam papers (up to 20 problems) never truncate
+  // Split into chunks of up to 5 problems so large exam papers never truncate
   const chunkSizes: number[] = [];
   let remaining = count;
   while (remaining > 0) {
@@ -337,13 +174,28 @@ ${shiftNote}
 
       if (!pass1.ok || !Array.isArray(pass1.data?.problems) || pass1.data.problems.length === 0) {
         return {
-          problems: buildVerifiedFallbackProblems(body, batchCount, resolvedGradeLabel, offset),
+          ok: false as const,
+          problems: [] as Omit<MathProblemItem, "id" | "createdAt">[],
+          error: pass1.error || "AI 모델 응답을 받지 못했습니다.",
           modelUsed: pass1.modelUsed,
-          verifyModelUsed: "local-verify",
+          verifyModelUsed: undefined as string | undefined,
         };
       }
 
-      const rawProblems = pass1.data.problems.slice(0, batchCount);
+      const rawProblems = pass1.data.problems
+        .filter(p => typeof p?.question === "string" && p.question.trim().length > 0)
+        .slice(0, batchCount);
+
+      if (rawProblems.length === 0) {
+        return {
+          ok: false as const,
+          problems: [] as Omit<MathProblemItem, "id" | "createdAt">[],
+          error: "유효한 문항 발문이 생성되지 않았습니다.",
+          modelUsed: pass1.modelUsed,
+          verifyModelUsed: undefined as string | undefined,
+        };
+      }
+
       const verifyRes = await callGeminiJson<{
         results?: Array<{ index: number; verified: boolean; solvedAnswer: string; note: string }>;
       }>({
@@ -379,15 +231,20 @@ ${shiftNote}
           sourceCategory: "generated" as const,
           sourceLabel: p.sourceLabel?.trim() || defaultSourceLabel,
           parentProblemIds: parentProblemIds.length ? parentProblemIds : undefined,
-          verificationStatus: (v ? (v.verified ? "verified" : "warning") : "verified") as
+          verificationStatus: (v ? (v.verified ? "verified" : "warning") : "pending") as
             | "verified"
-            | "warning",
-          verificationNote: v ? `AI 2-Pass 검산: ${v.note}` : "AI 수식 검산 완료",
+            | "warning"
+            | "pending",
+          verificationNote: v
+            ? `AI 2-Pass 검산: ${v.note}`
+            : "2차 자동 검산 미완료 — 선생님 검토 권장",
         };
       });
 
       return {
+        ok: true as const,
         problems: verified,
+        error: undefined as string | undefined,
         modelUsed: pass1.modelUsed,
         verifyModelUsed: verifyRes.modelUsed,
       };
@@ -396,13 +253,49 @@ ${shiftNote}
 
   const allProblems = batchResults.flatMap(b => b.problems).slice(0, count);
 
+  // Never silently return hardcoded demo problems — fail honestly and refund points automatically!
+  if (allProblems.length === 0) {
+    const refundedBalance = await refundApiPoints(
+      req,
+      guard,
+      "problem_generate",
+      requiredPoints,
+      "문항 생성 실패 자동 환불"
+    );
+    const firstErr = batchResults.find(b => b.error)?.error || "AI 모델 응답 시간이 초과되었습니다.";
+    return NextResponse.json(
+      {
+        error: `AI 문항 생성에 실패했습니다 (${firstErr}). 차감된 ${requiredPoints}P는 자동 환불되었습니다. 잠시 후 다시 시도해 주세요.`,
+        code: "GENERATION_FAILED",
+        refundedPoints: requiredPoints,
+        pointsBalance: refundedBalance,
+      },
+      { status: 502, headers: guard.rateLimitHeaders }
+    );
+  }
+
+  // Partial success: refund points for any ungenerated problems
+  const actualCharged = calculateGeneratePoints(allProblems.length);
+  const refundDiff = Math.max(0, requiredPoints - actualCharged);
+  const finalBalance =
+    refundDiff > 0
+      ? await refundApiPoints(
+          req,
+          guard,
+          "problem_generate",
+          refundDiff,
+          `부분 생성 차액 환불 (${count - allProblems.length}문항)`
+        )
+      : guard.pointsBalance;
+
   return NextResponse.json(
     {
       problems: allProblems,
-      pointsCharged: requiredPoints,
-      modelUsed: batchResults[0]?.modelUsed,
-      verifyModelUsed: batchResults[0]?.verifyModelUsed,
-      pointsBalance: guard.pointsBalance,
+      pointsCharged: actualCharged,
+      refundedPoints: refundDiff,
+      modelUsed: batchResults.find(b => b.ok)?.modelUsed,
+      verifyModelUsed: batchResults.find(b => b.ok)?.verifyModelUsed,
+      pointsBalance: finalBalance,
     },
     { headers: guard.rateLimitHeaders }
   );

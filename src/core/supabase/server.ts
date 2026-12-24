@@ -11,6 +11,16 @@ export function getSupabaseServerConfig() {
   return { url, anonKey, configured: Boolean(url && anonKey) };
 }
 
+/** Creates a service-role admin Supabase client (server-only, for /admin approval & payment webhooks). */
+export function createSupabaseAdminServerClient(): SupabaseClient | null {
+  const { url } = getSupabaseServerConfig();
+  const serviceKey = (process.env.SUPABASE_SERVICE_ROLE_KEY || "").trim();
+  if (!url || !serviceKey) return null;
+  return createClient(url, serviceKey, {
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+}
+
 /** Creates an anonymous server-side Supabase client (for device-token SECURITY DEFINER RPCs). */
 export function createSupabaseAnonServerClient(): SupabaseClient | null {
   const { url, anonKey, configured } = getSupabaseServerConfig();

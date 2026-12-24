@@ -5,6 +5,10 @@ import { createInitialSeedState, todayIso } from "../data/seed-data";
 import { authFetch } from "../auth/auth-fetch";
 import { useAuth } from "../auth/AuthProvider";
 import { getSupabaseBrowserClient } from "../supabase/client";
+import {
+  offloadProblemFigures,
+  stripHeavyBase64ForLocalStorage,
+} from "../supabase/storage-upload";
 import { applyAccentPreset, DEFAULT_ACCENT_ID } from "../theme/accent-presets";
 import {
   ACADEMY_PRESETS,
@@ -997,7 +1001,16 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
     try {
       localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
     } catch {
-      // ignore quota error
+      // Browser localStorage ~5MB quota exceeded (usually from inline base64 figures):
+      // retry with heavy inline base64 figures stripped so student/record/problem text is never lost.
+      try {
+        localStorage.setItem(
+          STORAGE_KEY,
+          JSON.stringify(stripHeavyBase64ForLocalStorage(state))
+        );
+      } catch {
+        // ignore if storage is completely unavailable
+      }
     }
   }, [state, hydrated]);
 
@@ -1065,14 +1078,53 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         return;
       }
 
-      const { data: dbJobs } = await supabase
-        .from("unidesk_kakao_jobs")
-        .select("*")
-        .eq("owner_id", ownerId)
-        .order("created_at", { ascending: false })
-        .limit(80);
+      const [{ data: dbJobs }, { data: dbProblems }, { data: dbPapers }] = await Promise.all([
+        supabase
+          .from("unidesk_kakao_jobs")
+          .select("*")
+          .eq("owner_id", ownerId)
+          .order("created_at", { ascending: false })
+          .limit(80),
+        supabase
+          .from("unidesk_problem_bank")
+          .select("id, payload")
+          .eq("owner_id", ownerId)
+          .order("created_at", { ascending: false })
+          .limit(500)
+          .then(
+            r => r,
+            () => ({ data: null, error: null })
+          ),
+        supabase
+          .from("unidesk_saved_exam_papers")
+          .select("id, payload")
+          .eq("owner_id", ownerId)
+          .order("created_at", { ascending: false })
+          .limit(200)
+          .then(
+            r => r,
+            () => ({ data: null, error: null })
+          ),
+      ]);
 
       if (!alive) return;
+
+      const normalizedProblems: MathProblemItem[] = Array.isArray(dbProblems)
+        ? dbProblems
+            .map(row => (row as { payload?: MathProblemItem }).payload)
+            .filter((p): p is MathProblemItem => Boolean(p && p.id))
+        : [];
+      const normalizedPapers: SavedExamPaper[] = Array.isArray(dbPapers)
+        ? dbPapers
+            .map(row => (row as { payload?: SavedExamPaper }).payload)
+            .filter((p): p is SavedExamPaper => Boolean(p && p.id))
+        : [];
+
+      const mergeById = <T extends { id: string }>(primary: T[], secondary: T[]): T[] => {
+        if (primary.length === 0) return secondary;
+        const seen = new Set(primary.map(item => item.id));
+        return [...primary, ...secondary.filter(item => !seen.has(item.id))];
+      };
 
       if (ws && ws.state && typeof ws.state === "object" && Array.isArray((ws.state as Partial<UnideskState>).templates)) {
         const remote = ws.state as Partial<UnideskState>;
@@ -1091,6 +1143,10 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
           classes: Array.isArray(remote.classes) ? remote.classes : prev.classes,
           students: Array.isArray(remote.students) ? remote.students : prev.students,
           dailyRecords: Array.isArray(remote.dailyRecords) ? remote.dailyRecords : prev.dailyRecords,
+          problems: mergeById(
+            normalizedProblems,
+            Array.isArray(remote.problems) ? remote.problems : prev.problems
+          ),
           templates: Array.isArray(remote.templates)
             ? remote.templates.map(t => ({
                 ...t,
@@ -1102,9 +1158,12 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
             : prev.templates,
           memos: Array.isArray(remote.memos) ? remote.memos : prev.memos,
           examAnalyses: Array.isArray(remote.examAnalyses) ? remote.examAnalyses : prev.examAnalyses || [],
-          savedExamPapers: Array.isArray(remote.savedExamPapers)
-            ? remote.savedExamPapers
-            : prev.savedExamPapers || [],
+          savedExamPapers: mergeById(
+            normalizedPapers,
+            Array.isArray(remote.savedExamPapers)
+              ? remote.savedExamPapers
+              : prev.savedExamPapers || []
+          ),
           kakaoJobs: [...cloudJobs, ...draftLocalOnly],
           settings: {
             ...prev.settings,
@@ -2195,30 +2254,162 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
     }));
   }, []);
 
-  const addProblemsDirect = useCallback((items: Omit<MathProblemItem, "id" | "createdAt">[]) => {
-    const today = todayIso();
-    const created: MathProblemItem[] = items.map(item => ({
-      ...item,
-      id: `prob-${crypto.randomUUID().slice(0, 8)}`,
-      createdAt: today,
-    }));
-    setState(prev => ({ ...prev, problems: [...created, ...prev.problems] }));
-    return created;
-  }, []);
+  const syncProblemsUpsertCloud = useCallback(
+    async (items: MathProblemItem[]) => {
+      if (authMode !== "supabase" || !user?.id || items.length === 0) return;
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      const { items: offloaded, changed } = await offloadProblemFigures(items, user.id);
+      if (changed) {
+        const byId = new Map(offloaded.map(p => [p.id, p]));
+        setState(prev => ({
+          ...prev,
+          problems: prev.problems.map(p => byId.get(p.id) ?? p),
+        }));
+      }
+      const nowIso = new Date().toISOString();
+      await supabase
+        .from("unidesk_problem_bank")
+        .upsert(
+          offloaded.map(p => ({
+            id: p.id,
+            owner_id: user.id,
+            source_file_name: p.sourceFileName || "",
+            source_label: p.sourceLabel || "",
+            grade_label: p.gradeLabel || "고1",
+            subject: p.subject || "",
+            unit: p.unit || "",
+            payload: p,
+            updated_at: nowIso,
+          })),
+          { onConflict: "id" }
+        )
+        .then(
+          () => {},
+          () => {}
+        );
+    },
+    [authMode, user?.id]
+  );
 
-  const updateProblemDirect = useCallback((id: string, patch: Partial<MathProblemItem>) => {
-    setState(prev => ({
-      ...prev,
-      problems: prev.problems.map(p => (p.id === id ? { ...p, ...patch } : p)),
-    }));
-  }, []);
+  const syncProblemDeleteCloud = useCallback(
+    async (id: string) => {
+      if (authMode !== "supabase" || !user?.id) return;
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      await supabase
+        .from("unidesk_problem_bank")
+        .delete()
+        .eq("owner_id", user.id)
+        .eq("id", id)
+        .then(
+          () => {},
+          () => {}
+        );
+    },
+    [authMode, user?.id]
+  );
 
-  const deleteProblemDirect = useCallback((id: string) => {
-    setState(prev => ({
-      ...prev,
-      problems: prev.problems.filter(p => p.id !== id),
-    }));
-  }, []);
+  const syncPaperUpsertCloud = useCallback(
+    async (paper: SavedExamPaper) => {
+      if (authMode !== "supabase" || !user?.id) return;
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      const { items: offloadedProblems, changed } = await offloadProblemFigures(
+        paper.problems,
+        user.id
+      );
+      const finalPaper = changed ? { ...paper, problems: offloadedProblems } : paper;
+      if (changed) {
+        setState(prev => ({
+          ...prev,
+          savedExamPapers: (prev.savedExamPapers || []).map(p =>
+            p.id === finalPaper.id ? finalPaper : p
+          ),
+        }));
+      }
+      await supabase
+        .from("unidesk_saved_exam_papers")
+        .upsert(
+          {
+            id: finalPaper.id,
+            owner_id: user.id,
+            title: finalPaper.title || "",
+            grade_label: finalPaper.gradeLabel || "고1",
+            payload: finalPaper,
+            updated_at: new Date().toISOString(),
+          },
+          { onConflict: "id" }
+        )
+        .then(
+          () => {},
+          () => {}
+        );
+    },
+    [authMode, user?.id]
+  );
+
+  const syncPaperDeleteCloud = useCallback(
+    async (id: string) => {
+      if (authMode !== "supabase" || !user?.id) return;
+      const supabase = getSupabaseBrowserClient();
+      if (!supabase) return;
+      await supabase
+        .from("unidesk_saved_exam_papers")
+        .delete()
+        .eq("owner_id", user.id)
+        .eq("id", id)
+        .then(
+          () => {},
+          () => {}
+        );
+    },
+    [authMode, user?.id]
+  );
+
+  const addProblemsDirect = useCallback(
+    (items: Omit<MathProblemItem, "id" | "createdAt">[]) => {
+      const today = todayIso();
+      const created: MathProblemItem[] = items.map(item => ({
+        ...item,
+        id: `prob-${crypto.randomUUID().slice(0, 8)}`,
+        createdAt: today,
+      }));
+      setState(prev => ({ ...prev, problems: [...created, ...prev.problems] }));
+      void syncProblemsUpsertCloud(created);
+      return created;
+    },
+    [syncProblemsUpsertCloud]
+  );
+
+  const updateProblemDirect = useCallback(
+    (id: string, patch: Partial<MathProblemItem>) => {
+      let updatedItem: MathProblemItem | null = null;
+      setState(prev => ({
+        ...prev,
+        problems: prev.problems.map(p => {
+          if (p.id !== id) return p;
+          updatedItem = { ...p, ...patch };
+          return updatedItem;
+        }),
+      }));
+      if (updatedItem) {
+        void syncProblemsUpsertCloud([updatedItem]);
+      }
+    },
+    [syncProblemsUpsertCloud]
+  );
+
+  const deleteProblemDirect = useCallback(
+    (id: string) => {
+      setState(prev => ({
+        ...prev,
+        problems: prev.problems.filter(p => p.id !== id),
+      }));
+      void syncProblemDeleteCloud(id);
+    },
+    [syncProblemDeleteCloud]
+  );
 
   const updateExamStyleDirect = useCallback((patch: Partial<ExamPaperStyle>) => {
     setState(prev => ({
@@ -2411,24 +2602,40 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         ...prev,
         savedExamPapers: [created, ...(prev.savedExamPapers || []).filter(p => p.id !== created.id)],
       }));
+      void syncPaperUpsertCloud(created);
       return created;
     },
-    []
+    [syncPaperUpsertCloud]
   );
 
-  const updateSavedExamPaperDirect = useCallback((id: string, patch: Partial<SavedExamPaper>) => {
-    setState(prev => ({
-      ...prev,
-      savedExamPapers: (prev.savedExamPapers || []).map(p => (p.id === id ? { ...p, ...patch } : p)),
-    }));
-  }, []);
+  const updateSavedExamPaperDirect = useCallback(
+    (id: string, patch: Partial<SavedExamPaper>) => {
+      let updatedPaper: SavedExamPaper | null = null;
+      setState(prev => ({
+        ...prev,
+        savedExamPapers: (prev.savedExamPapers || []).map(p => {
+          if (p.id !== id) return p;
+          updatedPaper = { ...p, ...patch };
+          return updatedPaper;
+        }),
+      }));
+      if (updatedPaper) {
+        void syncPaperUpsertCloud(updatedPaper);
+      }
+    },
+    [syncPaperUpsertCloud]
+  );
 
-  const deleteSavedExamPaperDirect = useCallback((id: string) => {
-    setState(prev => ({
-      ...prev,
-      savedExamPapers: (prev.savedExamPapers || []).filter(p => p.id !== id),
-    }));
-  }, []);
+  const deleteSavedExamPaperDirect = useCallback(
+    (id: string) => {
+      setState(prev => ({
+        ...prev,
+        savedExamPapers: (prev.savedExamPapers || []).filter(p => p.id !== id),
+      }));
+      void syncPaperDeleteCloud(id);
+    },
+    [syncPaperDeleteCloud]
+  );
 
   const pushCopilotGuideOnce = useCallback((guideId: string, content: string) => {
     const guideMsg: CopilotMessage = {

@@ -3,7 +3,7 @@
 import React, { useEffect, useMemo, useState } from "react";
 import Link from "next/link";
 import { motion, AnimatePresence } from "framer-motion";
-import { ArrowUpRight, Check, ChevronDown, Copy, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
+import { ArrowUpRight, Camera, Check, ChevronDown, Copy, Plus, SlidersHorizontal, Trash2 } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { todayIso } from "@/core/data/seed-data";
 import {
@@ -21,6 +21,7 @@ import {
 } from "@/core/utils/textbooks";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
 import { LearningBlocksModal } from "@/components/students/LearningBlocksModal";
+import { GradedWorkbookModal } from "@/components/students/GradedWorkbookModal";
 import type {
   AttendanceStatus,
   AttitudeStatus,
@@ -53,6 +54,7 @@ export default function UnifiedStudentsPage() {
   const [aiLine, setAiLine] = useState("");
   const [showAddModal, setShowAddModal] = useState<"class" | "student" | null>(null);
   const [showBlocksModal, setShowBlocksModal] = useState(false);
+  const [showGradeModal, setShowGradeModal] = useState(false);
   const [newClassName, setNewClassName] = useState("");
   const [newStuName, setNewStuName] = useState("");
   const [newStuGrade, setNewStuGrade] = useState("고1");
@@ -175,7 +177,14 @@ export default function UnifiedStudentsPage() {
             학생 · 수업 통합 시트
           </h1>
         </div>
-        <div className="flex items-center gap-4 text-xs">
+        <div className="flex flex-wrap items-center gap-3 text-xs">
+          <button
+            type="button"
+            onClick={() => setShowGradeModal(true)}
+            className="inline-flex items-center gap-1.5 border border-black bg-white px-3 py-1.5 font-medium text-black transition-colors hover:bg-black hover:text-white"
+          >
+            <Camera size={12} /> 채점 사진 · 성적 일괄
+          </button>
           <button
             type="button"
             onClick={() => setShowBlocksModal(true)}
@@ -1042,6 +1051,12 @@ export default function UnifiedStudentsPage() {
       </div>
 
       <LearningBlocksModal open={showBlocksModal} onClose={() => setShowBlocksModal(false)} />
+      <GradedWorkbookModal
+        open={showGradeModal}
+        onClose={() => setShowGradeModal(false)}
+        defaultClassId={selectedClassId}
+        onAppliedNotice={msg => setInlineNotice(msg)}
+      />
     </div>
   );
 }

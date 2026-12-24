@@ -18,6 +18,8 @@ export interface ServerAiPointsStatus {
   enforce_balance?: boolean;
   is_blocked?: boolean;
   allowed?: boolean;
+  plan_code?: string;
+  plan_expires_at?: string | null;
 }
 
 export interface UserProfileView {
@@ -130,6 +132,24 @@ export function AuthProvider({ children }: { children: React.ReactNode }) {
         const d = ptRes.data as ServerAiPointsStatus;
         if (typeof d.balance === "number") {
           setServerPoints(d);
+          return;
+        }
+      }
+
+      // Fallback to standalone UNIDESK wallet RPC when cosmath_* tables are not installed
+      const unideskPtRes = await supabase.rpc("unidesk_get_my_points").then(
+        r => r,
+        () => ({ data: null, error: null })
+      );
+      if (!unideskPtRes.error && unideskPtRes.data && typeof unideskPtRes.data === "object") {
+        const d = unideskPtRes.data as ServerAiPointsStatus & { ok?: boolean };
+        if (typeof d.balance === "number") {
+          setServerPoints({
+            balance: d.balance,
+            plan_code: d.plan_code,
+            plan_expires_at: d.plan_expires_at ?? null,
+            allowed: true,
+          });
         }
       }
     },

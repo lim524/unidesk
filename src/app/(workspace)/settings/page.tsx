@@ -25,6 +25,7 @@ import {
   type AccentPresetId,
 } from "@/core/theme/accent-presets";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
+import { BillingPanel } from "@/components/billing/BillingPanel";
 
 export default function SettingsPage() {
   const { authMode, user, profile, workspace, serverPoints, updateProfile, signOut } = useAuth();
@@ -171,9 +172,22 @@ export default function SettingsPage() {
           08 — <ScrambleText text="SETTINGS & BRIDGE" />
         </div>
         <h1 className="mt-2 text-2xl font-semibold tracking-[-0.03em] text-black">
-          학원 설정 · 포인트 색상 · AI 권한 · 카카오톡 브리지
+          학원 설정 · 포인트 충전 · AI 권한 · 카카오톡 발송
         </h1>
       </div>
+
+      {/* 00 Billing & Points (Bank Transfer + Ledger) */}
+      <section id="billing" className="grid gap-6 border-b border-[#E8E8E8] pb-8 lg:grid-cols-12">
+        <div className="lg:col-span-4">
+          <div className="font-mono-tabular text-[11px] font-semibold text-black">00 — BILLING &amp; POINTS</div>
+          <p className="mt-1 text-xs leading-relaxed text-[#757575]">
+            구독 플랜 및 AI 포인트 계좌이체 충전, 세금계산서 신청, 실시간 포인트 사용 원장
+          </p>
+        </div>
+        <div className="lg:col-span-8">
+          <BillingPanel />
+        </div>
+      </section>
 
       {/* 00 Account, Profile & Security */}
       <section className="grid gap-6 border-b border-[#E8E8E8] pb-8 lg:grid-cols-12">

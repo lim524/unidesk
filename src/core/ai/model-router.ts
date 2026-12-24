@@ -45,12 +45,22 @@ export function getModelChain(task: ModelTaskType): string[] {
     ].filter((m, i, a) => Boolean(m) && a.indexOf(m) === i);
   }
 
+  if (task === "copilot_fast") {
+    return [
+      ...(fastEnv ? [fastEnv] : []),
+      "gemini-3.5-flash-lite",
+      "gemini-3.1-flash-lite",
+      "gemini-4-hydrogen",
+      "gemini-2.5-flash",
+    ].filter((m, i, a) => Boolean(m) && a.indexOf(m) === i);
+  }
+
   return [
     ...(fastEnv ? [fastEnv] : []),
     "gemini-4-hydrogen",
-    "gemini-4-carbon",
+    "gemini-3.5-flash-lite",
+    "gemini-3.1-flash-lite",
     "gemini-2.5-flash",
-    "gemini-2.0-flash",
   ].filter((m, i, a) => Boolean(m) && a.indexOf(m) === i);
 }
 
@@ -373,10 +383,10 @@ export async function callVisionSvgRedraw(params: {
   const key = process.env.GEMINI_API_KEY?.trim();
   const fastEnv = process.env.GEMINI_4_FAST_MODEL?.trim();
   const chain = [
+    "gemini-3.1-flash-lite",
+    "gemini-3.5-flash-lite",
     ...(fastEnv ? [fastEnv] : []),
     "gemini-2.5-flash",
-    "gemini-3.1-flash-lite",
-    "gemini-2.0-flash",
   ].filter((m, i, a) => Boolean(m) && a.indexOf(m) === i);
 
   if (!key) {

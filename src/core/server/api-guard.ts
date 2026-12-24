@@ -18,6 +18,7 @@ export interface ApiGuardSuccess {
   userId: string;
   academyId: string | null;
   pointsBalance?: number;
+  pointsChargedVia?: "cosmath" | "unidesk" | "none";
   rateLimitHeaders: Record<string, string>;
 }
 
@@ -220,24 +221,31 @@ export async function requireApiAccess(
     }
   }
 
-  // 5. Server-side AI point consumption (if points > 0 and RPC exists)
+  // 5. Server-side AI point consumption (tries cosmath_consume_ai_points, falls back to unidesk_consume_points)
   let pointsBalance: number | undefined;
+  let pointsChargedVia: "cosmath" | "unidesk" | "none" = "none";
   if (points > 0) {
     const pointRes = await client
       .rpc("cosmath_consume_ai_points", { p_action: action, p_points: points })
       .then(
         res => res,
-        () => ({ data: null, error: null })
+        () => ({ data: null, error: { code: "42883", message: "rpc_missing" } })
       );
 
-    if (pointRes.error) {
+    const cosmathMissing =
+      pointRes.error &&
+      (pointRes.error.code === "42883" ||
+        pointRes.error.code === "PGRST202" ||
+        /could not find the function|does not exist/i.test(pointRes.error.message || ""));
+
+    if (pointRes.error && !cosmathMissing) {
       const code = pointRes.error.code;
       if (code === "PT402") {
         return {
           ok: false,
           response: NextResponse.json(
             {
-              error: pointRes.error.message || "보유 AI 포인트가 부족합니다. 포인트를 충전해 주세요.",
+              error: pointRes.error.message || "보유 AI 포인트가 부족합니다. 설정에서 포인트를 충전해 주세요.",
               code: "INSUFFICIENT_POINTS",
             },
             { status: 402, headers: rateLimitHeaders }
@@ -256,10 +264,39 @@ export async function requireApiAccess(
           ),
         };
       }
-    } else if (pointRes.data && typeof pointRes.data === "object") {
+    } else if (!pointRes.error && pointRes.data && typeof pointRes.data === "object") {
       const bal = (pointRes.data as { balance?: unknown }).balance;
       if (typeof bal === "number") {
         pointsBalance = bal;
+        pointsChargedVia = "cosmath";
+      }
+    } else if (cosmathMissing) {
+      // Fallback to standalone UNIDESK wallet RPC
+      const uRes = await client
+        .rpc("unidesk_consume_points", { p_action: action, p_points: points, p_memo: action })
+        .then(
+          res => res,
+          () => ({ data: null, error: null })
+        );
+      if (uRes.error) {
+        if (uRes.error.code === "PT402") {
+          return {
+            ok: false,
+            response: NextResponse.json(
+              {
+                error: uRes.error.message || "보유 AI 포인트가 부족합니다. 설정에서 포인트를 충전해 주세요.",
+                code: "INSUFFICIENT_POINTS",
+              },
+              { status: 402, headers: rateLimitHeaders }
+            ),
+          };
+        }
+      } else if (uRes.data && typeof uRes.data === "object") {
+        const bal = (uRes.data as { balance?: unknown }).balance;
+        if (typeof bal === "number") {
+          pointsBalance = bal;
+          pointsChargedVia = "unidesk";
+        }
       }
     }
   }
@@ -270,6 +307,39 @@ export async function requireApiAccess(
     userId: user.id,
     academyId,
     pointsBalance,
+    pointsChargedVia,
     rateLimitHeaders,
   };
+}
+
+/**
+ * Automatically refunds deducted points when an upstream AI generation fails.
+ */
+export async function refundApiPoints(
+  req: NextRequest,
+  guard: ApiGuardSuccess,
+  action: string,
+  points: number,
+  reason = "AI 생성 실패 자동 환불"
+): Promise<number | undefined> {
+  if (guard.mode !== "authenticated" || points <= 0) return guard.pointsBalance;
+  const env = getSupabaseServerEnv();
+  if (!env.configured) return guard.pointsBalance;
+  const authHeader = req.headers.get("authorization") || "";
+  const token = authHeader.startsWith("Bearer ") ? authHeader.slice(7).trim() : "";
+  if (!token) return guard.pointsBalance;
+
+  const client = createClient(env.url, env.anonKey, {
+    global: { headers: { Authorization: `Bearer ${token}` } },
+    auth: { persistSession: false, autoRefreshToken: false },
+  });
+
+  const res = await client
+    .rpc("unidesk_refund_points", { p_action: action, p_points: points, p_memo: reason })
+    .then(
+      r => r,
+      () => ({ data: null, error: null })
+    );
+  const bal = (res.data as { balance?: unknown } | null)?.balance;
+  return typeof bal === "number" ? bal : guard.pointsBalance;
 }

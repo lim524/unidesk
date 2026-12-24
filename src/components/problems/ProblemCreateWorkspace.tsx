@@ -3,6 +3,7 @@
 import { useEffect, useMemo, useState } from "react";
 import {
   BookOpen,
+  Check,
   CheckSquare,
   ChevronDown,
   ChevronRight,
@@ -10,8 +11,10 @@ import {
   FilePlus2,
   FileText,
   FolderOpen,
+  ImagePlus,
   Library,
   Loader2,
+  Pencil,
   Printer,
   Search,
   Sparkles,
@@ -58,10 +61,11 @@ const EXAM_SHEET_CSS = `
 .ue-col-right { display:flex; flex-direction:column; gap:32px; padding-left:26px; border-left:1px solid #1f1f1f; min-width:0; }
 .ue-col-single { display:flex; flex-direction:column; gap:36px; min-width:0; }
 .ue-problem { position:relative; font-size:13.5px; line-height:1.82; color:#111; overflow-wrap:anywhere; padding-bottom:24px; }
-.ue-del-btn { position:absolute; top:0; right:0; padding:3px; color:#a9a9a9; opacity:0; transition:opacity 0.15s ease,color 0.15s ease; background:transparent; border:none; cursor:pointer; }
-.ue-problem:hover .ue-del-btn { opacity:1; }
+.ue-prob-actions { position:absolute; top:0; right:0; display:flex; align-items:center; gap:2px; opacity:0; transition:opacity 0.15s ease; background:rgba(255,255,255,0.92); padding:1px 3px; border:1px solid #e5e5e5; }
+.ue-problem:hover .ue-prob-actions { opacity:1; }
+.ue-del-btn { padding:3px; color:#888; transition:color 0.15s ease; background:transparent; border:none; cursor:pointer; display:inline-flex; align-items:center; }
 .ue-del-btn:hover { color:#111; }
-.ue-stem-row { display:flex; align-items:baseline; gap:7px; padding-right:20px; }
+.ue-stem-row { display:flex; align-items:baseline; gap:7px; padding-right:42px; }
 .ue-num { flex-shrink:0; font-size:15.5px; font-weight:700; color:#111; }
 .ue-stem { min-width:0; flex:1; }
 .ue-fig-wrap { margin:14px 0; display:flex; justify-content:center; }
@@ -103,7 +107,7 @@ const EXAM_SHEET_CSS = `
   .ue-stack { gap:0; padding:0; }
   .ue-paper { max-width:none; width:100%; min-height:100vh; border:none; box-shadow:none; padding:12mm 14mm; break-after:page; page-break-after:always; }
   .ue-sol-paper { max-width:none; width:100%; border:none; box-shadow:none; padding:12mm 14mm; }
-  .ue-del-btn { display:none !important; }
+  .ue-del-btn, .ue-prob-actions { display:none !important; }
 }
 `;
 
@@ -610,6 +614,34 @@ export default function ProblemCreateWorkspace({
     }
   }
 
+  const [editingProblem, setEditingProblem] = useState<MathProblemItem | null>(null);
+
+  function handleSaveEditedProblem() {
+    if (!activePaper || !editingProblem) return;
+    updateSavedExamPaperDirect(activePaper.id, {
+      problems: activePaper.problems.map(p =>
+        p.id === editingProblem.id ? editingProblem : p
+      ),
+    });
+    setEditingProblem(null);
+    setStatusMsg("문항 수정 내용이 시험지와 라이브러리에 저장되었습니다.");
+  }
+
+  function handleReplaceProblemFigure(file: File) {
+    if (!editingProblem) return;
+    if (!file.type.startsWith("image/")) return;
+    const reader = new FileReader();
+    reader.onload = () => {
+      const dataUrl = String(reader.result || "");
+      if (dataUrl) {
+        setEditingProblem(prev =>
+          prev ? { ...prev, figureImageUrl: dataUrl, figureSvg: undefined } : null
+        );
+      }
+    };
+    reader.readAsDataURL(file);
+  }
+
   function handleRemoveProblemFromActivePaper(problemId: string) {
     if (!activePaper) return;
     updateSavedExamPaperDirect(activePaper.id, {
@@ -941,14 +973,24 @@ export default function ProblemCreateWorkspace({
 
           const renderExamProblem = (prob: MathProblemItem, globalIdx: number) => (
             <div key={prob.id} className="ue-problem">
-              <button
-                type="button"
-                onClick={() => handleRemoveProblemFromActivePaper(prob.id)}
-                title="시험지에서 문항 삭제"
-                className="no-print ue-del-btn"
-              >
-                <Trash2 size={13} />
-              </button>
+              <div className="no-print ue-prob-actions">
+                <button
+                  type="button"
+                  onClick={() => setEditingProblem({ ...prob, choices: [...(prob.choices || [])] })}
+                  title="문항·수식·그림 직접 수정"
+                  className="ue-del-btn"
+                >
+                  <Pencil size={12} />
+                </button>
+                <button
+                  type="button"
+                  onClick={() => handleRemoveProblemFromActivePaper(prob.id)}
+                  title="시험지에서 문항 삭제"
+                  className="ue-del-btn"
+                >
+                  <Trash2 size={12} />
+                </button>
+              </div>
 
               <div className="ue-stem-row">
                 <span className="ue-num">{globalIdx + 1}.</span>
@@ -1588,6 +1630,250 @@ export default function ProblemCreateWorkspace({
                 className="bg-black px-4 py-1.5 font-mono-tabular text-[11px] font-semibold text-white"
               >
                 닫기
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Inline Problem Editor Modal (Edit Stem, Choices, Answer, Solution, and Replace/Remove Figure) */}
+      {editingProblem && (
+        <div
+          className="no-print fixed inset-0 z-50 flex items-center justify-center bg-black/50 p-4"
+          onClick={() => setEditingProblem(null)}
+        >
+          <div
+            className="flex max-h-[90vh] w-full max-w-3xl flex-col border border-black bg-white shadow-2xl"
+            onClick={e => e.stopPropagation()}
+          >
+            <div className="flex items-center justify-between border-b border-[#E8E8E8] px-5 py-3.5">
+              <div>
+                <div className="font-mono-tabular text-[10px] font-semibold text-accent">
+                  INLINE PROBLEM EDITOR · LIVE LATEX PREVIEW
+                </div>
+                <h3 className="mt-0.5 text-sm font-semibold text-black">
+                  시험지 문항 · 수식 · 그림 직접 수정
+                </h3>
+              </div>
+              <button
+                type="button"
+                onClick={() => setEditingProblem(null)}
+                className="p-1 text-[#757575] hover:text-black"
+                aria-label="닫기"
+              >
+                <X size={17} />
+              </button>
+            </div>
+
+            <div className="flex-1 space-y-4 overflow-y-auto p-5 text-xs">
+              <div className="grid gap-3 sm:grid-cols-3">
+                <div>
+                  <label className="font-mono-tabular text-[10px] text-[#757575]">단원</label>
+                  <input
+                    type="text"
+                    value={editingProblem.unit}
+                    onChange={e =>
+                      setEditingProblem(prev => (prev ? { ...prev, unit: e.target.value } : null))
+                    }
+                    className="mt-1 w-full border-b border-[#CCCCCC] py-1 text-xs focus:border-black focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="font-mono-tabular text-[10px] text-[#757575]">배점</label>
+                  <input
+                    type="text"
+                    value={editingProblem.points}
+                    onChange={e =>
+                      setEditingProblem(prev => (prev ? { ...prev, points: e.target.value } : null))
+                    }
+                    placeholder="4점"
+                    className="mt-1 w-full border-b border-[#CCCCCC] py-1 text-xs focus:border-black focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="font-mono-tabular text-[10px] text-[#757575]">정답</label>
+                  <input
+                    type="text"
+                    value={editingProblem.answer}
+                    onChange={e =>
+                      setEditingProblem(prev => (prev ? { ...prev, answer: e.target.value } : null))
+                    }
+                    placeholder="예: ③ 또는 12"
+                    className="mt-1 w-full border-b border-[#CCCCCC] py-1 text-xs font-semibold focus:border-black focus:outline-none"
+                  />
+                </div>
+              </div>
+
+              <div className="grid gap-3 lg:grid-cols-2">
+                <div>
+                  <label className="font-mono-tabular text-[10px] text-[#757575]">
+                    문제 발문 (LaTeX: $...$)
+                  </label>
+                  <textarea
+                    rows={5}
+                    value={editingProblem.question}
+                    onChange={e =>
+                      setEditingProblem(prev =>
+                        prev ? { ...prev, question: e.target.value } : null
+                      )
+                    }
+                    className="mt-1 w-full border border-[#D4D4D4] p-2.5 font-mono-tabular text-xs leading-relaxed focus:border-black focus:outline-none"
+                  />
+                </div>
+                <div>
+                  <label className="font-mono-tabular text-[10px] text-[#757575]">
+                    실시간 수식 미리보기
+                  </label>
+                  <div className="mt-1 min-h-[118px] border border-[#E8E8E8] bg-[#FAFAFA] p-3 leading-relaxed text-black">
+                    <MathHtml text={editingProblem.question} />
+                  </div>
+                </div>
+              </div>
+
+              {/* Figure Image / SVG Management */}
+              <div className="space-y-2 border border-[#E8E8E8] bg-[#FAFAFA] p-3">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <span className="font-mono-tabular text-[10px] font-semibold text-black">
+                    도형 · 그래프 이미지 관리
+                  </span>
+                  <div className="flex items-center gap-2">
+                    <label className="inline-flex cursor-pointer items-center gap-1 border border-black bg-white px-2.5 py-1 text-[11px] font-medium text-black hover:bg-black hover:text-white">
+                      <ImagePlus size={12} /> 그림 교체 / 첨부
+                      <input
+                        type="file"
+                        accept="image/png,image/jpeg,image/webp"
+                        className="hidden"
+                        onChange={e => {
+                          const f = e.target.files?.[0];
+                          e.target.value = "";
+                          if (f) handleReplaceProblemFigure(f);
+                        }}
+                      />
+                    </label>
+                    {(editingProblem.figureImageUrl || editingProblem.figureSvg) && (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setEditingProblem(prev =>
+                            prev ? { ...prev, figureImageUrl: undefined, figureSvg: undefined } : null
+                          )
+                        }
+                        className="border border-[#DC2626] bg-white px-2.5 py-1 text-[11px] font-medium text-[#B91C1C] hover:bg-[#FEF2F2]"
+                      >
+                        그림 제거
+                      </button>
+                    )}
+                  </div>
+                </div>
+                {editingProblem.figureImageUrl ? (
+                  /* eslint-disable-next-line @next/next/no-img-element */
+                  <img
+                    src={editingProblem.figureImageUrl}
+                    alt="편집 중인 문항 그림"
+                    className="mx-auto max-h-40 border border-[#E0E0E0] bg-white object-contain p-1"
+                  />
+                ) : editingProblem.figureSvg ? (
+                  <div
+                    className="mx-auto flex max-h-40 justify-center overflow-hidden border border-[#E0E0E0] bg-white p-2"
+                    dangerouslySetInnerHTML={{ __html: editingProblem.figureSvg }}
+                  />
+                ) : (
+                  <p className="text-[11px] text-[#757575]">첨부된 그림이 없습니다. 필요 시 새 도형 이미지를 업로드할 수 있습니다.</p>
+                )}
+              </div>
+
+              <div>
+                <label className="font-mono-tabular text-[10px] text-[#757575]">
+                  〈보기〉 박스 내용 (비워두면 표시되지 않음)
+                </label>
+                <textarea
+                  rows={2}
+                  value={editingProblem.boxContent || ""}
+                  onChange={e =>
+                    setEditingProblem(prev =>
+                      prev ? { ...prev, boxContent: e.target.value } : null
+                    )
+                  }
+                  placeholder="ㄱ. ... &#10;ㄴ. ..."
+                  className="mt-1 w-full border border-[#D4D4D4] p-2 font-mono-tabular text-xs focus:border-black focus:outline-none"
+                />
+              </div>
+
+              {/* Choices Editor */}
+              <div>
+                <div className="mb-1 flex items-center justify-between">
+                  <label className="font-mono-tabular text-[10px] text-[#757575]">
+                    객관식 선지 (주관식은 모두 비워두세요)
+                  </label>
+                  {editingProblem.choices.length === 0 && (
+                    <button
+                      type="button"
+                      onClick={() =>
+                        setEditingProblem(prev =>
+                          prev ? { ...prev, choices: ["", "", "", "", ""] } : null
+                        )
+                      }
+                      className="text-[10.5px] font-medium text-accent hover:underline"
+                    >
+                      + 5지선다 추가
+                    </button>
+                  )}
+                </div>
+                {editingProblem.choices.length > 0 && (
+                  <div className="grid gap-2 sm:grid-cols-5">
+                    {editingProblem.choices.map((ch, idx) => (
+                      <div key={idx} className="flex items-center gap-1 border border-[#D4D4D4] px-2 py-1">
+                        <span className="font-mono-tabular text-[11px] text-[#757575]">
+                          {CHOICE_LABELS[idx]}
+                        </span>
+                        <input
+                          type="text"
+                          value={ch}
+                          onChange={e =>
+                            setEditingProblem(prev => {
+                              if (!prev) return null;
+                              const next = [...prev.choices];
+                              next[idx] = e.target.value;
+                              return { ...prev, choices: next };
+                            })
+                          }
+                          className="min-w-0 flex-1 bg-transparent text-xs focus:outline-none"
+                        />
+                      </div>
+                    ))}
+                  </div>
+                )}
+              </div>
+
+              <div>
+                <label className="font-mono-tabular text-[10px] text-[#757575]">해설 (LaTeX 지원)</label>
+                <textarea
+                  rows={4}
+                  value={editingProblem.solution}
+                  onChange={e =>
+                    setEditingProblem(prev =>
+                      prev ? { ...prev, solution: e.target.value } : null
+                    )
+                  }
+                  className="mt-1 w-full border border-[#D4D4D4] p-2.5 font-mono-tabular text-xs leading-relaxed focus:border-black focus:outline-none"
+                />
+              </div>
+            </div>
+
+            <div className="flex items-center justify-end gap-2 border-t border-[#E8E8E8] bg-[#FAFAFA] px-5 py-3">
+              <button
+                type="button"
+                onClick={() => setEditingProblem(null)}
+                className="border border-[#D1D1D1] bg-white px-4 py-1.5 text-xs text-[#555555] hover:border-black hover:text-black"
+              >
+                취소
+              </button>
+              <button
+                type="button"
+                onClick={handleSaveEditedProblem}
+                className="inline-flex items-center gap-1.5 bg-black px-5 py-1.5 text-xs font-semibold text-white hover:bg-accent-hover hover:text-accent-hover-fg"
+              >
+                <Check size={13} /> 수정 저장
               </button>
             </div>
           </div>

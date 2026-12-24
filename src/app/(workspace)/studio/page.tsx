@@ -74,6 +74,7 @@ export default function UniversalStudioPage() {
     deleteTemplateDirect,
     dispatchAiAction,
     addKakaoJobsDirect,
+    updateKakaoJobDirect,
     dispatchApprovedKakaoJobs,
     sendCopilotPrompt,
     setCopilotOpen,
@@ -507,6 +508,8 @@ export default function UniversalStudioPage() {
     setActiveTab("kakao");
   }
 
+  const [sendingAlimTalk, setSendingAlimTalk] = useState(false);
+
   async function handleConfirmDispatch() {
     setSendingKakao(true);
     const res = await dispatchApprovedKakaoJobs();
@@ -523,6 +526,61 @@ export default function UniversalStudioPage() {
           res.mode === "local_push" ? "로컬 PC 브리지" : "발송 큐 처리"
         })`
       );
+    }
+  }
+
+  async function handleSendOfficialAlimTalk() {
+    if (pendingJobs.length === 0) return;
+    setSendingAlimTalk(true);
+    setKakaoBanner("");
+    try {
+      const stuById = new Map(state.students.map(s => [s.id, s]));
+      const payloadJobs = pendingJobs.map(j => {
+        const stu = j.studentId ? stuById.get(j.studentId) : undefined;
+        return {
+          id: j.id,
+          studentName: j.studentName,
+          recipientName: j.recipientName,
+          recipientPhone: stu?.parentPhone || "",
+          messageText: j.messageText,
+        };
+      });
+
+      const res = await authFetch("/api/kakao/alimtalk", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ jobs: payloadJobs }),
+      });
+      const json = (await res.json().catch(() => ({}))) as {
+        ok?: boolean;
+        sentJobIds?: string[];
+        skippedNoPhone?: string[];
+        channel?: string;
+        error?: string;
+      };
+      if (!res.ok) {
+        setKakaoBanner(json.error || `공식 알림톡 발송 실패 (HTTP ${res.status})`);
+        return;
+      }
+
+      const nowTime = `${todayIso()} ${new Date().toLocaleTimeString("ko-KR", {
+        hour: "2-digit",
+        minute: "2-digit",
+      })}`;
+      for (const id of json.sentJobIds || []) {
+        updateKakaoJobDirect(id, { status: "sent", sentAt: nowTime, errorMessage: undefined });
+      }
+      const skipNote =
+        json.skippedNoPhone && json.skippedNoPhone.length > 0
+          ? ` (연락처 미등록 제외: ${json.skippedNoPhone.join(", ")})`
+          : "";
+      setKakaoBanner(
+        `공식 카카오 알림톡(Solapi) ${(json.sentJobIds || []).length}건 발송 완료${skipNote}`
+      );
+    } catch {
+      setKakaoBanner("공식 알림톡 발송 중 네트워크 오류가 발생했습니다.");
+    } finally {
+      setSendingAlimTalk(false);
     }
   }
 
@@ -1713,9 +1771,18 @@ export default function UniversalStudioPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
+                  disabled={sendingAlimTalk || pendingJobs.length === 0}
+                  onClick={() => void handleSendOfficialAlimTalk()}
+                  className="inline-flex items-center gap-1.5 border border-black bg-white px-3.5 py-2.5 text-xs font-semibold text-black transition-colors hover:bg-black hover:text-white disabled:opacity-30"
+                >
+                  {sendingAlimTalk && <Loader2 size={12} className="animate-spin" />}
+                  공식 알림톡 발송 ({pendingJobs.length})
+                </button>
+                <button
+                  type="button"
                   disabled={downloadingBridge}
                   onClick={() => void handleDownloadBridgeApp()}
-                  className="inline-flex items-center gap-1.5 border border-black bg-white px-3.5 py-2.5 font-mono-tabular text-[11px] font-medium text-black transition-colors hover:bg-black hover:text-white disabled:opacity-40"
+                  className="inline-flex items-center gap-1.5 border border-[#D1D1D1] bg-white px-3.5 py-2.5 font-mono-tabular text-[11px] font-medium text-black transition-colors hover:border-black disabled:opacity-40"
                 >
                   <Download size={12} />
                   {downloadingBridge ? "PACKAGING…" : "PC 발송 앱 다운로드"}
@@ -1727,7 +1794,7 @@ export default function UniversalStudioPage() {
                   className="inline-flex items-center gap-2 bg-accent px-5 py-2.5 text-xs font-medium text-accent-fg transition-colors hover:bg-black hover:text-white disabled:opacity-30"
                 >
                   {sendingKakao && <Loader2 size={13} className="animate-spin" />}
-                  대기 {pendingJobs.length}건 최종 발송 확정
+                  PC 카톡 {pendingJobs.length}건 발송 확정
                 </button>
               </div>
             </div>

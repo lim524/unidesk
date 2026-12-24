@@ -552,19 +552,21 @@ function buildSmartLocalActions(body: CopilotRequestBody): { reply: string; acti
 }
 
 export async function POST(req: NextRequest) {
-  const guard = await requireApiAccess(req, {
-    action: "copilot",
-    points: 1,
-    rateLimit: { max: 30, windowSeconds: 60 },
-  });
-  if (!guard.ok) return guard.response;
-
   let body: CopilotRequestBody;
   try {
     body = (await req.json()) as CopilotRequestBody;
   } catch {
     return NextResponse.json({ error: "올바른 JSON 요청이 필요합니다." }, { status: 400 });
   }
+
+  const isMathHeavy = /쌍둥이|변형|킬러|출제|문제\s*만들|해설/.test(body.prompt || "");
+
+  const guard = await requireApiAccess(req, {
+    action: isMathHeavy ? "copilot_math_generate" : "copilot",
+    points: isMathHeavy ? 5 : 1,
+    rateLimit: { max: 30, windowSeconds: 60 },
+  });
+  if (!guard.ok) return guard.response;
 
   const systemInstruction = `당신은 AI-First 수학 학원 워크스페이스 'UNIDESK'의 통합 AI 코파일럿입니다.
 선생님의 자연어 지시나 첨부 이미지를 해석하여, 친절하고 간결한 한국어 답변(reply)과 시스템 편집 액션 배열(actions)을 JSON으로 반환하세요.
@@ -607,8 +609,6 @@ ${body.snapshot?.settings?.aiPersonaPrompt ? `\n[학원 커스텀 지침] ${body
     : "";
 
   const effectivePrompt = `${body.prompt || (body.attachment ? `${body.attachment.name} 파일을 분석해 적절히 처리해 주세요.` : "")}${attachedTextBlock}`.trim();
-
-  const isMathHeavy = /쌍둥이|변형|킬러|출제|문제\s*만들|해설/.test(body.prompt || "");
 
   const aiResult = await callGeminiJson<{ reply?: string; actions?: AiActionPayload[] }>({
     task: isMathHeavy ? "math_reasoning" : "copilot_fast",
