@@ -185,7 +185,7 @@ export interface TemplateSection {
 
 export interface FreeformLayer {
   id: string;
-  kind: "text" | "badge" | "box" | "logo" | "divider" | "stat_chip";
+  kind: "text" | "badge" | "box" | "logo" | "divider" | "stat_chip" | "calendar_strip";
   xPct: number;
   yPct: number;
   wPct: number;
@@ -203,6 +203,8 @@ export interface FreeformLayer {
     padding?: string;
     letterSpacing?: string;
     lineHeight?: number;
+    textShadow?: string;
+    boxShadow?: string;
   };
 }
 

@@ -51,6 +51,33 @@ import type {
 const LEGACY_STORAGE_KEYS = ["unidesk:v2.5:state", "unidesk:v2.4:state"];
 const SEED_CLASS_IDS = new Set(["cls-1", "cls-2", "cls-3"]);
 const STORAGE_KEY = "unidesk:v2.6:state";
+const UPGRADEABLE_VISUAL_TEMPLATE_IDS = new Set(["tpl-chuseok-greeting", "tpl-notice-poster"]);
+
+function upgradeBuiltInTemplates(templates: UniversalTemplate[]): UniversalTemplate[] {
+  const needsUpgrade = templates.some(
+    t => UPGRADEABLE_VISUAL_TEMPLATE_IDS.has(t.id) && !t.dsl?.canvas?.backgroundAssetUrl
+  );
+  if (!needsUpgrade) return templates;
+  const freshMap = new Map(createInitialSeedState().templates.map(t => [t.id, t]));
+  return templates.map(t => {
+    if (UPGRADEABLE_VISUAL_TEMPLATE_IDS.has(t.id) && !t.dsl?.canvas?.backgroundAssetUrl) {
+      const fresh = freshMap.get(t.id);
+      if (fresh) {
+        return {
+          ...fresh,
+          dsl: {
+            ...fresh.dsl,
+            branding: {
+              ...fresh.dsl.branding,
+              academyName: t.dsl?.branding?.academyName || fresh.dsl.branding.academyName,
+            },
+          },
+        };
+      }
+    }
+    return t;
+  });
+}
 
 export interface UiCopilotContext {
   route: string;
@@ -791,13 +818,15 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
             memos: Array.isArray(parsed.memos) ? parsed.memos : [],
             examAnalyses: Array.isArray(parsed.examAnalyses) ? parsed.examAnalyses : [],
             savedExamPapers: Array.isArray(parsed.savedExamPapers) ? parsed.savedExamPapers : [],
-            templates: parsed.templates.map(t => ({
-              ...t,
-              syncWithAcademyBlocks:
-                typeof t.syncWithAcademyBlocks === "boolean"
-                  ? t.syncWithAcademyBlocks
-                  : t.category === "student_report",
-            })),
+            templates: upgradeBuiltInTemplates(
+              parsed.templates.map(t => ({
+                ...t,
+                syncWithAcademyBlocks:
+                  typeof t.syncWithAcademyBlocks === "boolean"
+                    ? t.syncWithAcademyBlocks
+                    : t.category === "student_report",
+              }))
+            ),
             settings: {
               ...parsed.settings,
               accentColorId: parsed.settings?.accentColorId ?? DEFAULT_ACCENT_ID,
@@ -1148,13 +1177,15 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
             Array.isArray(remote.problems) ? remote.problems : prev.problems
           ),
           templates: Array.isArray(remote.templates)
-            ? remote.templates.map(t => ({
-                ...t,
-                syncWithAcademyBlocks:
-                  typeof t.syncWithAcademyBlocks === "boolean"
-                    ? t.syncWithAcademyBlocks
-                    : t.category === "student_report",
-              }))
+            ? upgradeBuiltInTemplates(
+                remote.templates.map(t => ({
+                  ...t,
+                  syncWithAcademyBlocks:
+                    typeof t.syncWithAcademyBlocks === "boolean"
+                      ? t.syncWithAcademyBlocks
+                      : t.category === "student_report",
+                }))
+              )
             : prev.templates,
           memos: Array.isArray(remote.memos) ? remote.memos : prev.memos,
           examAnalyses: Array.isArray(remote.examAnalyses) ? remote.examAnalyses : prev.examAnalyses || [],

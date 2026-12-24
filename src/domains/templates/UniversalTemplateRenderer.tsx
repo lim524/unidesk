@@ -642,6 +642,152 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
 
           {(dsl.layers || []).map(layer => {
             const text = interpolate(layer.content, ctx);
+
+            if (layer.kind === "calendar_strip") {
+              const weekdayLabels = ["일", "월", "화", "수", "목", "금", "토"];
+              const rawDays = String(customValues.week_days || "29, 30, 31, 1, 2, 3, 4")
+                .split(",")
+                .map(s => s.trim())
+                .filter(Boolean)
+                .slice(0, 7);
+              const days =
+                rawDays.length === 7 ? rawDays : ["29", "30", "31", "1", "2", "3", "4"];
+              const closedSet = new Set(
+                String(customValues.closed_days || "29, 30, 31, 1, 2, 3")
+                  .split(",")
+                  .map(s => s.trim())
+                  .filter(Boolean)
+              );
+              const noteText = interpolate(
+                String(
+                  customValues.calendar_note ||
+                    "휴원 기간에는 정규 수업 대신 AI 오답 클리닉 과제가 배부됩니다."
+                ),
+                ctx
+              );
+              const resumeText = interpolate(
+                String(
+                  customValues.resume_notice ||
+                    "1월 4일(토)부터 겨울방학 특강 및 정상 수업합니다"
+                ),
+                ctx
+              );
+              const pillColor = theme.secondaryColor || "#EF6A4C";
+              const navyColor = theme.primaryColor || "#132C63";
+
+              return (
+                <div
+                  key={layer.id}
+                  style={{
+                    position: "absolute",
+                    left: `${layer.xPct}%`,
+                    top: `${layer.yPct}%`,
+                    width: `${layer.wPct}%`,
+                    backgroundColor: layer.style?.backgroundColor || "rgba(255, 255, 255, 0.96)",
+                    borderRadius: layer.style?.borderRadius ?? 26,
+                    padding: layer.style?.padding || "22px 24px 20px",
+                    boxShadow:
+                      layer.style?.boxShadow || "0 12px 30px rgba(19, 44, 99, 0.08)",
+                    border: layer.style?.borderColor
+                      ? `1px solid ${layer.style.borderColor}`
+                      : "1px solid rgba(255,255,255,0.9)",
+                  }}
+                >
+                  {/* Weekday Headers */}
+                  <div className="grid grid-cols-7 text-center">
+                    {weekdayLabels.map(wd => (
+                      <div
+                        key={wd}
+                        className="pb-2 text-[14px] font-extrabold"
+                        style={{ color: navyColor }}
+                      >
+                        {wd}
+                      </div>
+                    ))}
+                  </div>
+                  <div className="mb-2.5 h-px w-full bg-[#DCE6F2]" />
+
+                  {/* Dates Strip with Continuous Closed-Range Pill */}
+                  <div className="grid grid-cols-7 text-center">
+                    {days.map((d, i) => {
+                      const isClosed = closedSet.has(d);
+                      const prevClosed = i > 0 && closedSet.has(days[i - 1]);
+                      const nextClosed = i < days.length - 1 && closedSet.has(days[i + 1]);
+                      const radiusLeft = isClosed && !prevClosed ? 999 : 0;
+                      const radiusRight = isClosed && !nextClosed ? 999 : 0;
+                      return (
+                        <div
+                          key={`${d}-${i}`}
+                          className="flex h-8 items-center justify-center font-mono-tabular text-[14px] font-bold"
+                          style={{
+                            backgroundColor: isClosed ? pillColor : "transparent",
+                            color: isClosed ? "#FFFFFF" : navyColor,
+                            borderTopLeftRadius: radiusLeft,
+                            borderBottomLeftRadius: radiusLeft,
+                            borderTopRightRadius: radiusRight,
+                            borderBottomRightRadius: radiusRight,
+                          }}
+                        >
+                          {d}
+                        </div>
+                      );
+                    })}
+                  </div>
+
+                  {noteText && (
+                    <div className="mt-4 text-center text-[12px] font-medium text-[#55637A]">
+                      {noteText}
+                    </div>
+                  )}
+                  {resumeText && (
+                    <div
+                      className="mt-1.5 text-center text-[17px] font-extrabold tracking-[-0.02em]"
+                      style={{ color: navyColor }}
+                    >
+                      {resumeText}
+                    </div>
+                  )}
+                </div>
+              );
+            }
+
+            if (layer.kind === "badge" && layer.align === "center") {
+              return (
+                <div
+                  key={layer.id}
+                  style={{
+                    position: "absolute",
+                    left: `${layer.xPct}%`,
+                    top: `${layer.yPct}%`,
+                    width: `${layer.wPct}%`,
+                    textAlign: "center",
+                  }}
+                >
+                  <span
+                    style={{
+                      display: "inline-block",
+                      fontSize: layer.style?.fontSize,
+                      fontWeight: layer.style?.fontWeight,
+                      fontFamily: layer.style?.fontFamily || theme.fontFamily,
+                      color: layer.style?.color || theme.textColor,
+                      backgroundColor: layer.style?.backgroundColor,
+                      border: layer.style?.borderColor
+                        ? `1px solid ${layer.style.borderColor}`
+                        : undefined,
+                      borderRadius: layer.style?.borderRadius,
+                      padding: layer.style?.padding,
+                      letterSpacing: layer.style?.letterSpacing,
+                      lineHeight: layer.style?.lineHeight,
+                      boxShadow: layer.style?.boxShadow,
+                      whiteSpace: "pre-line",
+                    }}
+                  >
+                    {text}
+                  </span>
+                </div>
+              );
+            }
+
             return (
               <div
                 key={layer.id}
@@ -661,6 +807,8 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
                   padding: layer.style?.padding,
                   letterSpacing: layer.style?.letterSpacing,
                   lineHeight: layer.style?.lineHeight,
+                  textShadow: layer.style?.textShadow,
+                  boxShadow: layer.style?.boxShadow,
                   whiteSpace: "pre-line",
                 }}
               >
