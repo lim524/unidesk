@@ -224,19 +224,20 @@ export async function PATCH(req: NextRequest) {
   });
   if (!guard.ok) return guard.response;
 
-  let body: { id?: string; status?: "notified" | "canceled" };
+  let body: { id?: string; requestId?: string; status?: "notified" | "canceled" };
   try {
     body = await req.json();
   } catch {
     return NextResponse.json({ error: "올바른 요청이 필요합니다." }, { status: 400 });
   }
 
-  if (!body.id || !["notified", "canceled"].includes(body.status || "")) {
+  const targetId = body.id || body.requestId;
+  if (!targetId || !["notified", "canceled"].includes(body.status || "")) {
     return NextResponse.json({ error: "요청 ID와 변경 상태가 필요합니다." }, { status: 400 });
   }
 
   if (guard.mode !== "authenticated") {
-    return NextResponse.json({ ok: true, id: body.id, status: body.status });
+    return NextResponse.json({ ok: true, id: targetId, status: body.status });
   }
 
   const supabase = createSupabaseUserServerClient(req);
@@ -245,7 +246,7 @@ export async function PATCH(req: NextRequest) {
   const { data, error } = await supabase
     .from("unidesk_payment_requests")
     .update({ status: body.status, updated_at: new Date().toISOString() })
-    .eq("id", body.id)
+    .eq("id", targetId)
     .eq("owner_id", guard.userId)
     .select("*")
     .single();

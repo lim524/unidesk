@@ -75,7 +75,6 @@ export default function DedicatedChatPage() {
     chatThreads,
     activeThreadId,
     activeThreadMessages,
-    chatCloudStatus,
     chatLoadingThread,
     chatLimits,
     createNewChatThread,
@@ -427,9 +426,7 @@ export default function DedicatedChatPage() {
                 <span className="font-semibold text-black">
                   저장 공간 {chatThreads.length} / {chatLimits.maxThreads}
                 </span>
-                <span className="text-[#8C8C8C]">
-                  고정 {pinnedCount} · {chatCloudStatus === "cloud" ? "클라우드" : "로컬"}
-                </span>
+                <span className="text-[#8C8C8C]">고정 {pinnedCount}</span>
               </div>
 
               <div className="h-1.5 w-full overflow-hidden bg-[#EFEFEF]">
@@ -497,7 +494,7 @@ export default function DedicatedChatPage() {
 
           <div className="flex shrink-0 items-center gap-2">
             <Link
-              href="/settings"
+              href="/settings#ai"
               className={`inline-flex items-center gap-1.5 whitespace-nowrap border px-2.5 py-1 font-mono-tabular text-[10px] font-semibold transition-colors ${
                 state.settings.alwaysApproveActions
                   ? "border-black bg-black text-white"

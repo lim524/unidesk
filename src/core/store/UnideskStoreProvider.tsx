@@ -2471,9 +2471,9 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
     const targets = snapshot.kakaoJobs.filter(j =>
       jobIds?.length ? jobIds.includes(j.id) : j.status === "draft" || j.status === "approved"
     );
-    if (!targets.length) return { sent: 0, queued: 0, mode: snapshot.settings.kakaoBridgeMode };
+    if (!targets.length) return { sent: 0, queued: 0, mode: "queue_pull" };
 
-    let mode = snapshot.settings.kakaoBridgeMode;
+    let mode: "queue_pull" | "local_push" = "queue_pull";
     let persistedToCloud = false;
     let directSent = false;
 

@@ -517,8 +517,8 @@ export default function UniversalStudioPage() {
     if (res.queued > 0) {
       setKakaoBanner(
         cloudSync.bridgeOnline
-          ? `${res.queued}건을 Supabase 발송 큐에 등록했습니다. 연결된 PC 앱(${cloudSync.bridgeHostname || "Windows PC"})이 순차 발송하며 완료 시 실시간 반영됩니다.`
-          : `${res.queued}건을 Supabase 발송 큐에 등록했습니다. Windows PC에서 UNIDESK 카톡 발송 앱을 실행하면 자동으로 전송됩니다.`
+          ? `${res.queued}건을 발송 큐에 등록했습니다. 연결된 PC 앱(${cloudSync.bridgeHostname || "Windows PC"})이 순차 발송하며 완료 시 실시간 반영됩니다.`
+          : `${res.queued}건을 발송 큐에 등록했습니다. Windows PC에서 UNIDESK 카톡 발송 앱을 실행하면 자동으로 전송됩니다.`
       );
     } else {
       setKakaoBanner(

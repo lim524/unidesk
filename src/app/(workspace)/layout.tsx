@@ -86,8 +86,8 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
                 cloudSync.bridgeOnline
                   ? `PC 카톡 발송 앱 연결됨 (${cloudSync.bridgeHostname || "Windows"})`
                   : cloudSync.status === "synced"
-                    ? "Supabase 클라우드 동기화됨"
-                    : "로컬 캐시 모드"
+                    ? "클라우드 자동 저장 중"
+                    : "자동 저장 대기"
               }
             >
               <span

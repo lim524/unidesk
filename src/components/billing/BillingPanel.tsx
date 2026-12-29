@@ -238,7 +238,7 @@ export function BillingPanel() {
       const res = await authFetch("/api/billing/requests", {
         method: "PATCH",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ requestId, status }),
+        body: JSON.stringify({ id: requestId, status }),
       });
       const json = (await res.json().catch(() => ({}))) as {
         ok?: boolean;
