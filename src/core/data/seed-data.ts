@@ -720,6 +720,7 @@ export function createInitialSeedState(): UnideskState {
     kakaoJobs,
     memos: [],
     examAnalyses: [],
+    customApps: [],
     actionLogs: [],
     copilotMessages: [
       {

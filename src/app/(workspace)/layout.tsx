@@ -19,7 +19,8 @@ const NAV_ITEMS = [
   { href: "/analytics", no: "05", label: "Analytics", kor: "데이터 분석" },
   { href: "/chat", no: "06", label: "Chat", kor: "AI 채팅" },
   { href: "/memo", no: "07", label: "Memo", kor: "메모 · 인수인계" },
-  { href: "/settings", no: "08", label: "Settings", kor: "설정" },
+  { href: "/tools", no: "08", label: "Tools", kor: "기타 기능" },
+  { href: "/settings", no: "09", label: "Settings", kor: "설정" },
 ];
 
 function WorkspaceShellInner({ children }: { children: React.ReactNode }) {

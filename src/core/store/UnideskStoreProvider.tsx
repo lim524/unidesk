@@ -34,6 +34,7 @@ import type {
   AiActionPayload,
   ChatThread,
   CopilotMessage,
+  CustomAcademyApp,
   DailyLearningRecord,
   DocumentInstance,
   ExamAnalysisReport,
@@ -166,6 +167,9 @@ interface UnideskContextValue {
   ) => SavedExamPaper;
   updateSavedExamPaperDirect: (id: string, patch: Partial<SavedExamPaper>) => void;
   deleteSavedExamPaperDirect: (id: string) => void;
+  saveCustomAppDirect: (app: CustomAcademyApp) => void;
+  updateCustomAppStateDirect: (appId: string, appState: Record<string, unknown>) => void;
+  deleteCustomAppDirect: (appId: string) => void;
   resetDemoData: () => void;
 }
 
@@ -818,6 +822,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
             memos: Array.isArray(parsed.memos) ? parsed.memos : [],
             examAnalyses: Array.isArray(parsed.examAnalyses) ? parsed.examAnalyses : [],
             savedExamPapers: Array.isArray(parsed.savedExamPapers) ? parsed.savedExamPapers : [],
+            customApps: Array.isArray(parsed.customApps) ? parsed.customApps : [],
             templates: upgradeBuiltInTemplates(
               parsed.templates.map(t => ({
                 ...t,
@@ -1189,6 +1194,7 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
             : prev.templates,
           memos: Array.isArray(remote.memos) ? remote.memos : prev.memos,
           examAnalyses: Array.isArray(remote.examAnalyses) ? remote.examAnalyses : prev.examAnalyses || [],
+          customApps: Array.isArray(remote.customApps) ? remote.customApps : prev.customApps || [],
           savedExamPapers: mergeById(
             normalizedPapers,
             Array.isArray(remote.savedExamPapers)
@@ -2668,6 +2674,43 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
     [syncPaperDeleteCloud]
   );
 
+  const saveCustomAppDirect = useCallback((app: CustomAcademyApp) => {
+    setState(prev => {
+      const existing = prev.customApps || [];
+      const idx = existing.findIndex(item => item.id === app.id);
+      const next =
+        idx >= 0
+          ? existing.map(item => (item.id === app.id ? app : item))
+          : [app, ...existing];
+      return { ...prev, customApps: next };
+    });
+  }, []);
+
+  const updateCustomAppStateDirect = useCallback(
+    (appId: string, appState: Record<string, unknown>) => {
+      setState(prev => {
+        const existing = prev.customApps || [];
+        if (!existing.some(item => item.id === appId)) return prev;
+        return {
+          ...prev,
+          customApps: existing.map(item =>
+            item.id === appId
+              ? { ...item, appState, updatedAt: new Date().toISOString() }
+              : item
+          ),
+        };
+      });
+    },
+    []
+  );
+
+  const deleteCustomAppDirect = useCallback((appId: string) => {
+    setState(prev => ({
+      ...prev,
+      customApps: (prev.customApps || []).filter(item => item.id !== appId),
+    }));
+  }, []);
+
   const pushCopilotGuideOnce = useCallback((guideId: string, content: string) => {
     const guideMsg: CopilotMessage = {
       id: guideId,
@@ -2776,6 +2819,9 @@ export function UnideskStoreProvider({ children }: { children: React.ReactNode }
         addSavedExamPaperDirect,
         updateSavedExamPaperDirect,
         deleteSavedExamPaperDirect,
+        saveCustomAppDirect,
+        updateCustomAppStateDirect,
+        deleteCustomAppDirect,
         resetDemoData,
       }}
     >

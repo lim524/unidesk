@@ -649,6 +649,20 @@ export interface AcademySettings {
   aiPointsBalance: number;
 }
 
+export interface CustomAcademyApp {
+  id: string;
+  title: string;
+  description: string;
+  category: "classroom" | "schedule" | "student" | "utility";
+  htmlCode: string;
+  appState?: Record<string, unknown>;
+  promptHistory?: string[];
+  previousHtmlCode?: string;
+  isPreset?: boolean;
+  createdAt: string;
+  updatedAt: string;
+}
+
 export interface UnideskState {
   classes: AcademyClass[];
   students: StudentRecord[];
@@ -661,6 +675,7 @@ export interface UnideskState {
   kakaoJobs: KakaoJob[];
   memos: WorkspaceMemo[];
   examAnalyses?: ExamAnalysisReport[];
+  customApps?: CustomAcademyApp[];
   actionLogs: AiActionLogEntry[];
   copilotMessages: CopilotMessage[];
   settings: AcademySettings;

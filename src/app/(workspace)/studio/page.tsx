@@ -123,7 +123,6 @@ export default function UniversalStudioPage() {
   const [buildingRef, setBuildingRef] = useState(false);
   const [refStatus, setRefStatus] = useState("");
   const [designEditorOpen, setDesignEditorOpen] = useState(false);
-  const [quickEditAiPrompt, setQuickEditAiPrompt] = useState("");
 
   const [sendingKakao, setSendingKakao] = useState(false);
   const [downloadingBridge, setDownloadingBridge] = useState(false);
@@ -380,17 +379,6 @@ export default function UniversalStudioPage() {
       ...updater(activeTemplate),
       updatedAt: todayIso(),
     });
-  }
-
-  async function handleQuickAiEditActiveTemplate(e: React.FormEvent) {
-    e.preventDefault();
-    if (!quickEditAiPrompt.trim() || !activeTemplate) return;
-    setCopilotOpen(true);
-    const text = quickEditAiPrompt.trim();
-    setQuickEditAiPrompt("");
-    await sendCopilotPrompt(
-      `현재 열려 있는 템플릿('${activeTemplate.name}', id=${activeTemplate.id})을 다음과 같이 수정해 줘: ${text}`
-    );
   }
 
   async function handleRefFileChange(e: React.ChangeEvent<HTMLInputElement>) {
@@ -1215,173 +1203,31 @@ export default function UniversalStudioPage() {
                   )}
                 </div>
 
-                {/* 4. Dynamic Multi-Source Graph Builder (for Student Reports) */}
-                {activeTemplate.category === "student_report" && (
-                  <div className="space-y-3 border-t border-[#E8E8E8] pt-4">
-                    <div className="flex items-center justify-between">
-                      <span className="font-mono-tabular text-[10px] text-[#A9A9A9]">
-                        DYNAMIC DATA GRAPHS (최근 N회 자동 연동)
-                      </span>
-                      <span className="font-mono-tabular text-[10px] text-accent">
-                        {activeChartSections.length} ACTIVE
-                      </span>
-                    </div>
-
-                    {/* Quick 1-click add graph pills (aligned with academy blocks) */}
-                    <div className="flex flex-wrap gap-1.5">
-                      {filteredGraphPresets.map(gp => (
-                        <button
-                          key={gp.id}
-                          type="button"
-                          onClick={() =>
-                            dispatchAiAction({
-                              type: "patch_template_dsl",
-                              templateId: activeTemplate.id,
-                              patch: {
-                                upsertSection: {
-                                  id: gp.id,
-                                  type: "data_chart",
-                                  title: gp.title,
-                                  colSpan: 12,
-                                  visible: true,
-                                  dataQuery: { source: gp.source, limit: 5 },
-                                  chartConfig: {
-                                    chartType: gp.chartType,
-                                    showAverageLine: true,
-                                    showValueLabels: true,
-                                    unitSuffix: gp.unitSuffix,
-                                  },
-                                },
-                              },
-                            })
-                          }
-                          className="border border-[#E8E8E8] bg-[#FAFAFA] px-2 py-1 text-[11px] font-medium text-[#161715] transition-colors hover:border-accent hover:text-accent"
-                        >
-                          + {gp.label}
-                        </button>
-                      ))}
-                    </div>
-
-                    {/* Active dynamic chart quick controls */}
-                    {activeChartSections.length > 0 && (
-                      <div className="space-y-2">
-                        {activeChartSections.map(sec => {
-                          const src = sec.dataQuery?.source || "exams";
-                          const lim = sec.dataQuery?.limit || 5;
-                          const ctype = sec.chartConfig?.chartType || "line";
-                          return (
-                            <div
-                              key={sec.id}
-                              className="flex flex-wrap items-center justify-between gap-2 border border-[#E8E8E8] bg-[#FAFAFA] px-2.5 py-2 text-[11px]"
-                            >
-                              <span className="truncate font-medium text-black">{sec.title}</span>
-                              <div className="flex items-center gap-1.5 font-mono-tabular text-[10px]">
-                                <select
-                                  value={lim}
-                                  onChange={e =>
-                                    dispatchAiAction({
-                                      type: "patch_template_dsl",
-                                      templateId: activeTemplate.id,
-                                      patch: {
-                                        upsertSection: {
-                                          ...sec,
-                                          title: sec.title.replace(/최근\s*\d+회/, `최근 ${e.target.value}회`),
-                                          dataQuery: { source: src, limit: Number(e.target.value) },
-                                        },
-                                      },
-                                    })
-                                  }
-                                  className="border border-[#D1D1D1] bg-white px-1 py-0.5"
-                                >
-                                  {[3, 4, 5, 6].map(n => (
-                                    <option key={n} value={n}>
-                                      최근{n}회
-                                    </option>
-                                  ))}
-                                </select>
-                                <select
-                                  value={ctype}
-                                  onChange={e =>
-                                    dispatchAiAction({
-                                      type: "patch_template_dsl",
-                                      templateId: activeTemplate.id,
-                                      patch: {
-                                        upsertSection: {
-                                          ...sec,
-                                          chartConfig: {
-                                            ...(sec.chartConfig || { showAverageLine: true, showValueLabels: true }),
-                                            chartType: e.target.value as "line" | "bar" | "area",
-                                          },
-                                        },
-                                      },
-                                    })
-                                  }
-                                  className="border border-[#D1D1D1] bg-white px-1 py-0.5"
-                                >
-                                  <option value="line">꺾은선</option>
-                                  <option value="bar">막대</option>
-                                  <option value="area">영역</option>
-                                </select>
-                                <button
-                                  type="button"
-                                  onClick={() =>
-                                    dispatchAiAction({
-                                      type: "patch_template_dsl",
-                                      templateId: activeTemplate.id,
-                                      patch: { removeSectionId: sec.id },
-                                    })
-                                  }
-                                  className="p-0.5 text-[#A9A9A9] hover:text-black"
-                                  aria-label="그래프 제거"
-                                >
-                                  <Trash2 size={12} />
-                                </button>
-                              </div>
-                            </div>
-                          );
-                        })}
-                      </div>
-                    )}
-                  </div>
-                )}
-
-                {/* 5. Direct Template Design & Structure Editor + 1-Line AI Tweak */}
+                {/* 4. Unified Collapsible Template Design & Graph Settings */}
                 <div className="space-y-3 border-t border-[#E8E8E8] pt-4">
                   <button
                     type="button"
                     onClick={() => setDesignEditorOpen(v => !v)}
-                    className="flex w-full items-center justify-between text-left"
+                    className="flex w-full items-center justify-between gap-2 text-left"
                   >
                     <span className="inline-flex items-center gap-1.5 font-mono-tabular text-[10px] font-semibold text-black">
                       <SlidersHorizontal size={11} className="text-accent" />
-                      TEMPLATE DESIGN &amp; STRUCTURE (직접 수정)
+                      {activeTemplate.category === "student_report"
+                        ? "템플릿 디자인 · 그래프 설정"
+                        : "템플릿 디자인 · 구조 설정"}
                     </span>
-                    <ChevronDown
-                      size={13}
-                      className={`text-[#757575] transition-transform ${designEditorOpen ? "rotate-180 text-black" : ""}`}
-                    />
+                    <span className="inline-flex shrink-0 items-center gap-2">
+                      {activeTemplate.category === "student_report" && activeChartSections.length > 0 && (
+                        <span className="font-mono-tabular text-[10px] text-accent">
+                          그래프 {activeChartSections.length}
+                        </span>
+                      )}
+                      <ChevronDown
+                        size={13}
+                        className={`text-[#757575] transition-transform ${designEditorOpen ? "rotate-180 text-black" : ""}`}
+                      />
+                    </span>
                   </button>
-
-                  <form
-                    onSubmit={e => void handleQuickAiEditActiveTemplate(e)}
-                    className="flex items-center gap-2 border-b border-[#D1D1D1] pb-1.5 focus-within:border-black"
-                  >
-                    <span className="font-mono-tabular text-[10px] font-semibold text-accent">AI &gt;</span>
-                    <input
-                      type="text"
-                      value={quickEditAiPrompt}
-                      onChange={e => setQuickEditAiPrompt(e.target.value)}
-                      placeholder="현재 템플릿 한 줄로 AI 수정 (예: 딥블루 톤으로 변경)"
-                      className="flex-1 bg-transparent text-[11px] text-black placeholder:text-[#A9A9A9] focus:outline-none"
-                    />
-                    <button
-                      type="submit"
-                      disabled={!quickEditAiPrompt.trim()}
-                      className="font-mono-tabular text-[10px] font-semibold text-black hover:text-accent disabled:opacity-30"
-                    >
-                      EDIT
-                    </button>
-                  </form>
 
                   <AnimatePresence>
                     {designEditorOpen && (
@@ -1389,8 +1235,158 @@ export default function UniversalStudioPage() {
                         initial={{ opacity: 0, height: 0 }}
                         animate={{ opacity: 1, height: "auto" }}
                         exit={{ opacity: 0, height: 0 }}
-                        className="space-y-3.5 overflow-hidden pt-1"
+                        className="space-y-4 overflow-hidden pt-1"
                       >
+                        {/* Dynamic Multi-Source Graph Builder (for Student Reports) */}
+                        {activeTemplate.category === "student_report" && (
+                          <div className="space-y-2.5 border-b border-[#E8E8E8] pb-4">
+                            <div className="flex items-center justify-between">
+                              <span className="font-mono-tabular text-[9px] text-[#A9A9A9]">
+                                자동 연동 그래프 (최근 N회)
+                              </span>
+                              <span className="font-mono-tabular text-[9px] text-accent">
+                                {activeChartSections.length} ACTIVE
+                              </span>
+                            </div>
+
+                            <div className="flex flex-wrap gap-1.5">
+                              {filteredGraphPresets.map(gp => {
+                                const isAdded = activeChartSections.some(
+                                  s => s.id === gp.id || s.dataQuery?.source === gp.source
+                                );
+                                return (
+                                  <button
+                                    key={gp.id}
+                                    type="button"
+                                    onClick={() => {
+                                      if (isAdded) {
+                                        const match = activeChartSections.find(
+                                          s => s.id === gp.id || s.dataQuery?.source === gp.source
+                                        );
+                                        if (match) {
+                                          dispatchAiAction({
+                                            type: "patch_template_dsl",
+                                            templateId: activeTemplate.id,
+                                            patch: { removeSectionId: match.id },
+                                          });
+                                        }
+                                        return;
+                                      }
+                                      dispatchAiAction({
+                                        type: "patch_template_dsl",
+                                        templateId: activeTemplate.id,
+                                        patch: {
+                                          upsertSection: {
+                                            id: gp.id,
+                                            type: "data_chart",
+                                            title: gp.title,
+                                            colSpan: 12,
+                                            visible: true,
+                                            dataQuery: { source: gp.source, limit: 5 },
+                                            chartConfig: {
+                                              chartType: gp.chartType,
+                                              showAverageLine: true,
+                                              showValueLabels: true,
+                                              unitSuffix: gp.unitSuffix,
+                                            },
+                                          },
+                                        },
+                                      });
+                                    }}
+                                    className={`border px-2 py-1 text-[11px] font-medium transition-colors ${
+                                      isAdded
+                                        ? "border-black bg-black text-white"
+                                        : "border-[#E8E8E8] bg-[#FAFAFA] text-[#161715] hover:border-accent hover:text-accent"
+                                    }`}
+                                  >
+                                    {isAdded ? `✓ ${gp.label}` : `+ ${gp.label}`}
+                                  </button>
+                                );
+                              })}
+                            </div>
+
+                            {activeChartSections.length > 0 && (
+                              <div className="space-y-2">
+                                {activeChartSections.map(sec => {
+                                  const src = sec.dataQuery?.source || "exams";
+                                  const lim = sec.dataQuery?.limit || 5;
+                                  const ctype = sec.chartConfig?.chartType || "line";
+                                  return (
+                                    <div
+                                      key={sec.id}
+                                      className="flex flex-wrap items-center justify-between gap-2 border border-[#E8E8E8] bg-[#FAFAFA] px-2.5 py-2 text-[11px]"
+                                    >
+                                      <span className="truncate font-medium text-black">{sec.title}</span>
+                                      <div className="flex items-center gap-1.5 font-mono-tabular text-[10px]">
+                                        <select
+                                          value={lim}
+                                          onChange={e =>
+                                            dispatchAiAction({
+                                              type: "patch_template_dsl",
+                                              templateId: activeTemplate.id,
+                                              patch: {
+                                                upsertSection: {
+                                                  ...sec,
+                                                  title: sec.title.replace(/최근\s*\d+회/, `최근 ${e.target.value}회`),
+                                                  dataQuery: { source: src, limit: Number(e.target.value) },
+                                                },
+                                              },
+                                            })
+                                          }
+                                          className="border border-[#D1D1D1] bg-white px-1 py-0.5"
+                                        >
+                                          {[3, 4, 5, 6].map(n => (
+                                            <option key={n} value={n}>
+                                              최근{n}회
+                                            </option>
+                                          ))}
+                                        </select>
+                                        <select
+                                          value={ctype}
+                                          onChange={e =>
+                                            dispatchAiAction({
+                                              type: "patch_template_dsl",
+                                              templateId: activeTemplate.id,
+                                              patch: {
+                                                upsertSection: {
+                                                  ...sec,
+                                                  chartConfig: {
+                                                    ...(sec.chartConfig || { showAverageLine: true, showValueLabels: true }),
+                                                    chartType: e.target.value as "line" | "bar" | "area",
+                                                  },
+                                                },
+                                              },
+                                            })
+                                          }
+                                          className="border border-[#D1D1D1] bg-white px-1 py-0.5"
+                                        >
+                                          <option value="line">꺾은선</option>
+                                          <option value="bar">막대</option>
+                                          <option value="area">영역</option>
+                                        </select>
+                                        <button
+                                          type="button"
+                                          onClick={() =>
+                                            dispatchAiAction({
+                                              type: "patch_template_dsl",
+                                              templateId: activeTemplate.id,
+                                              patch: { removeSectionId: sec.id },
+                                            })
+                                          }
+                                          className="p-0.5 text-[#A9A9A9] hover:text-black"
+                                          aria-label="그래프 제거"
+                                        >
+                                          <Trash2 size={12} />
+                                        </button>
+                                      </div>
+                                    </div>
+                                  );
+                                })}
+                              </div>
+                            )}
+                          </div>
+                        )}
+
                         <div className="grid gap-3 sm:grid-cols-2">
                           <div className="sm:col-span-2">
                             <label className="font-mono-tabular text-[9px] text-[#A9A9A9]">TEMPLATE NAME</label>
