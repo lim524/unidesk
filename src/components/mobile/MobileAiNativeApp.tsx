@@ -14,7 +14,6 @@ import {
   CheckCheck,
   Copy,
   FileText,
-  Grid2x2,
   Loader2,
   Menu,
   Paperclip,
@@ -222,7 +221,7 @@ export function MobileAiNativeApp() {
     },
     {
       title: "시각 현황 보기",
-      sub: "성적 그래프 · 리포트 · 자리배치",
+      sub: "성적 그래프 · 학생 리포트",
       icon: BarChart3,
       onClick: () => {
         setVisualSubTab("analytics");
@@ -734,15 +733,6 @@ export function MobileAiNativeApp() {
                     {pointsBalance.toLocaleString()}P
                   </span>
                 </div>
-
-                <Link
-                  href="/tools"
-                  onClick={() => setDrawerOpen(false)}
-                  className="flex min-h-[40px] items-center gap-2.5 rounded-xl px-2.5 text-xs font-medium text-black active:bg-[#EFEFEF]"
-                >
-                  <Grid2x2 size={15} className="text-[#555555]" />
-                  자리배치 · 학원 툴즈
-                </Link>
 
                 <Link
                   href="/settings"

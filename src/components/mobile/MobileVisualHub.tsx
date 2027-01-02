@@ -1,19 +1,20 @@
 "use client";
 
 import { useEffect, useMemo, useRef, useState } from "react";
-import Link from "next/link";
 import dayjs from "dayjs";
 import "dayjs/locale/ko";
 import { toPng } from "html-to-image";
 import { AnimatePresence, motion } from "framer-motion";
 import {
-  ArrowUpRight,
   Check,
+  ChevronLeft,
+  ChevronRight,
   Download,
-  Grid2x2,
+  FileText,
   Loader2,
-  Maximize2,
   Pin,
+  Search,
+  Share2,
   Sparkles,
   TrendingUp,
   X,
@@ -42,18 +43,19 @@ export function MobileVisualHub({
   const { state, toggleMemoDirect } = useUnidesk();
   const [subTab, setSubTab] = useState<VisualSubTab>(initialSubTab);
   const [selectedClassId, setSelectedClassId] = useState<string>("all");
+  const [reportSearch, setReportSearch] = useState("");
+  const [selectedTemplateId, setSelectedTemplateId] = useState<string>("");
   const [previewStudentId, setPreviewStudentId] = useState<string>(
     state.students[0]?.id || ""
   );
-  const previewWrapRef = useRef<HTMLDivElement>(null);
   const modalStageRef = useRef<HTMLDivElement>(null);
   const modalReportRef = useRef<HTMLDivElement>(null);
-  const [previewScale, setPreviewScale] = useState(0.48);
   const [reportModalOpen, setReportModalOpen] = useState(false);
   const [modalBaseScale, setModalBaseScale] = useState(0.52);
   const [modalZoomed, setModalZoomed] = useState(false);
   const [modalReportHeight, setModalReportHeight] = useState(980);
   const [exportingPng, setExportingPng] = useState(false);
+  const [sharingPng, setSharingPng] = useState(false);
 
   const today = todayIso();
   const todayDow = dayjs().day() === 0 ? 7 : dayjs().day();
@@ -187,18 +189,46 @@ export function MobileVisualHub({
     [state.students, selectedClassId]
   );
 
-  // Report preview setup
+  // Report template & student list
+  const reportTemplates = useMemo(() => {
+    const reportsFirst = [...state.templates].sort((a, b) =>
+      a.category === "student_report" && b.category !== "student_report"
+        ? -1
+        : a.category !== "student_report" && b.category === "student_report"
+          ? 1
+          : 0
+    );
+    return reportsFirst;
+  }, [state.templates]);
+
   const reportTemplate = useMemo(
     () =>
-      state.templates.find(t => t.category === "student_report") ??
-      state.templates[0],
-    [state.templates]
+      reportTemplates.find(t => t.id === selectedTemplateId) ??
+      reportTemplates[0],
+    [reportTemplates, selectedTemplateId]
   );
+
+  const reportStudents = useMemo(() => {
+    const q = reportSearch.trim();
+    return filteredStudents.filter(
+      s => !q || s.name.includes(q) || s.schoolName.includes(q) || s.grade.includes(q)
+    );
+  }, [filteredStudents, reportSearch]);
+
   const previewStudent = useMemo(
     () =>
-      state.students.find(s => s.id === previewStudentId) ?? state.students[0],
-    [state.students, previewStudentId]
+      reportStudents.find(s => s.id === previewStudentId) ??
+      state.students.find(s => s.id === previewStudentId) ??
+      reportStudents[0] ??
+      state.students[0],
+    [reportStudents, state.students, previewStudentId]
   );
+
+  const currentStudentIndex = useMemo(() => {
+    if (!previewStudent) return -1;
+    return reportStudents.findIndex(s => s.id === previewStudent.id);
+  }, [reportStudents, previewStudent]);
+
   const previewHistory = useMemo(() => {
     if (!previewStudent) return [];
     return state.dailyRecords
@@ -215,21 +245,6 @@ export function MobileVisualHub({
     () => normalizeBlockConfig(state.settings.blockConfig),
     [state.settings.blockConfig]
   );
-
-  useEffect(() => {
-    if (subTab !== "gallery" || !previewWrapRef.current || !reportTemplate) return;
-    const el = previewWrapRef.current;
-    const targetW = reportTemplate.dsl.canvas.widthPx || 680;
-    const calc = () => {
-      if (el.clientWidth > 0) {
-        setPreviewScale(Math.min(0.65, Math.max(0.38, el.clientWidth / targetW)));
-      }
-    };
-    calc();
-    const ro = new ResizeObserver(calc);
-    ro.observe(el);
-    return () => ro.disconnect();
-  }, [subTab, reportTemplate]);
 
   useEffect(() => {
     if (!reportModalOpen || !modalStageRef.current || !reportTemplate) return;
@@ -261,6 +276,19 @@ export function MobileVisualHub({
     };
   }, [reportModalOpen, reportTemplate, previewStudent?.id, previewRecord?.id]);
 
+  function openStudentReport(studentId?: string) {
+    if (studentId) setPreviewStudentId(studentId);
+    setModalZoomed(false);
+    setReportModalOpen(true);
+  }
+
+  function stepModalStudent(delta: -1 | 1) {
+    if (reportStudents.length <= 1) return;
+    const idx = currentStudentIndex >= 0 ? currentStudentIndex : 0;
+    const nextIdx = (idx + delta + reportStudents.length) % reportStudents.length;
+    setPreviewStudentId(reportStudents[nextIdx].id);
+  }
+
   async function handleExportModalPng() {
     if (!modalReportRef.current || !reportTemplate || exportingPng) return;
     setExportingPng(true);
@@ -280,6 +308,37 @@ export function MobileVisualHub({
     }
   }
 
+  async function handleShareModalPng() {
+    if (!modalReportRef.current || !reportTemplate || sharingPng) return;
+    setSharingPng(true);
+    try {
+      const dataUrl = await toPng(modalReportRef.current, {
+        pixelRatio: 2,
+        cacheBust: true,
+      });
+      const fileName = `${reportTemplate.name}_${previewStudent?.name || "unidesk"}.png`;
+      const res = await fetch(dataUrl);
+      const blob = await res.blob();
+      const file = new File([blob], fileName, { type: "image/png" });
+
+      if (typeof navigator !== "undefined" && navigator.canShare?.({ files: [file] })) {
+        await navigator.share({
+          title: `${previewStudent?.name || ""} ${reportTemplate.name}`.trim(),
+          files: [file],
+        });
+      } else {
+        const a = document.createElement("a");
+        a.href = dataUrl;
+        a.download = fileName;
+        a.click();
+      }
+    } catch {
+      // user canceled share or unsupported
+    } finally {
+      setSharingPng(false);
+    }
+  }
+
   const activeModalScale = modalZoomed ? Math.min(1.15, modalBaseScale * 1.42) : modalBaseScale;
   const reportFeedbackText =
     previewRecord?.memo ||
@@ -293,7 +352,7 @@ export function MobileVisualHub({
           [
             ["today", "오늘 요약"],
             ["analytics", "학생 · 차트"],
-            ["gallery", "리포트 · 자리"],
+            ["gallery", "리포트"],
           ] as const
         ).map(([id, label]) => {
           const active = subTab === id;
@@ -717,132 +776,222 @@ export function MobileVisualHub({
         </div>
       )}
 
-      {/* ==================== TAB 3: REPORT & SEATING VISUAL GALLERY ==================== */}
+      {/* ==================== TAB 3: CLEAN TAP-TO-OPEN REPORT LIST ==================== */}
       {subTab === "gallery" && (
-        <div className="space-y-4">
-          {/* Smart Seating Quick Launch Card */}
-          <Link
-            href="/tools"
-            className="flex items-center justify-between gap-3 rounded-[20px] bg-[#141414] p-4 text-white shadow-[0_8px_24px_rgba(0,0,0,0.1)] active:opacity-90"
-          >
-            <div className="flex items-center gap-3">
-              <span className="inline-flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-white/10">
-                <Grid2x2 size={20} />
-              </span>
-              <div>
-                <div className="text-sm font-bold">스마트 자리배치 스튜디오</div>
-                <div className="mt-0.5 text-[11px] text-white/65">
-                  교실 좌석 배치 확인 · 랜덤 배치
-                </div>
-              </div>
+        <div className="space-y-3.5">
+          {/* Template Selector Strip (when multiple templates exist) */}
+          {reportTemplates.length > 1 && (
+            <div className="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4">
+              {reportTemplates.map(tpl => {
+                const active = reportTemplate?.id === tpl.id;
+                return (
+                  <button
+                    key={tpl.id}
+                    type="button"
+                    onClick={() => setSelectedTemplateId(tpl.id)}
+                    className={`min-h-[34px] shrink-0 rounded-full border px-3.5 text-xs font-semibold transition-colors ${
+                      active
+                        ? "border-black bg-black text-white"
+                        : "border-[#E6E6E6] bg-white text-[#555555]"
+                    }`}
+                  >
+                    {tpl.name.split(" (")[0]}
+                  </button>
+                );
+              })}
             </div>
-            <ArrowUpRight size={18} className="shrink-0 text-white/80" />
-          </Link>
+          )}
 
-          {/* Live Report Visual Preview */}
-          <div className="rounded-[20px] border border-[#ECECEC] bg-white p-4">
-            <div className="flex items-center justify-between gap-2">
-              <div>
-                <div className="text-xs font-bold text-black">학생 일일 리포트 미리보기</div>
-                <div className="mt-0.5 text-[11px] text-[#8C8C8C]">
-                  {reportTemplate?.name || "기본 일일 리포트"}
-                </div>
-              </div>
+          {/* Class Filter Strip */}
+          {state.classes.length > 0 && (
+            <div className="no-scrollbar -mx-4 flex items-center gap-1.5 overflow-x-auto px-4">
               <button
                 type="button"
-                onClick={() =>
-                  onAskAi(
-                    `${previewStudent?.name || "오늘"} 학생 리포트 코멘트 작성하고 카톡 초안 준비해줘`,
-                    true
-                  )
-                }
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-black px-3 text-[11px] font-semibold text-white"
+                onClick={() => setSelectedClassId("all")}
+                className={`min-h-[32px] shrink-0 rounded-full px-3 text-xs font-semibold transition-colors ${
+                  selectedClassId === "all"
+                    ? "bg-[#161715] text-white"
+                    : "bg-[#F3F3F4] text-[#666666]"
+                }`}
               >
-                <Sparkles size={11} /> AI 작성
+                전체 {state.students.length}
               </button>
-            </div>
-
-            {state.students.length > 0 && (
-              <div className="no-scrollbar mt-3 flex items-center gap-1.5 overflow-x-auto pb-1">
-                {state.students.slice(0, 12).map(s => {
-                  const active = (previewStudent?.id || "") === s.id;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => setPreviewStudentId(s.id)}
-                      className={`min-h-[30px] shrink-0 rounded-full px-3 text-[11px] font-semibold transition-colors ${
-                        active ? "bg-black text-white" : "bg-[#F3F3F4] text-[#666666]"
-                      }`}
-                    >
-                      {s.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
-
-            {reportTemplate && (
-              <div
-                ref={previewWrapRef}
-                role="button"
-                tabIndex={0}
-                onClick={() => {
-                  setModalZoomed(false);
-                  setReportModalOpen(true);
-                }}
-                onKeyDown={e => {
-                  if (e.key === "Enter" || e.key === " ") {
-                    e.preventDefault();
-                    setModalZoomed(false);
-                    setReportModalOpen(true);
-                  }
-                }}
-                className="relative mt-3 cursor-pointer overflow-hidden rounded-2xl border border-[#EFEFEF] bg-[#F8F8F8] p-2.5 transition-colors active:border-black"
-              >
-                <div
-                  style={{
-                    width: (reportTemplate.dsl.canvas.widthPx || 680) * previewScale,
-                    maxHeight: 420,
-                    overflow: "hidden",
-                    margin: "0 auto",
-                    pointerEvents: "none",
-                  }}
-                >
-                  <div
-                    style={{
-                      transform: `scale(${previewScale})`,
-                      transformOrigin: "top left",
-                      width: reportTemplate.dsl.canvas.widthPx || 680,
-                    }}
+              {state.classes.map(c => {
+                const cnt = state.students.filter(s => s.classId === c.id).length;
+                return (
+                  <button
+                    key={c.id}
+                    type="button"
+                    onClick={() => setSelectedClassId(c.id)}
+                    className={`min-h-[32px] shrink-0 rounded-full px-3 text-xs font-semibold transition-colors ${
+                      selectedClassId === c.id
+                        ? "bg-[#161715] text-white"
+                        : "bg-[#F3F3F4] text-[#666666]"
+                    }`}
                   >
-                    <UniversalTemplateRenderer
-                      template={reportTemplate}
-                      student={previewStudent}
-                      classNameLabel={
-                        previewStudent
-                          ? classMap.get(previewStudent.classId) || "정규반"
-                          : "고1 심화 A반"
-                      }
-                      record={previewRecord}
-                      studentHistory={previewHistory}
-                      customValues={{}}
-                      aiFeedback={reportFeedbackText}
-                      academyName={state.settings.academyName}
-                      blockConfig={blockConfig}
-                    />
-                  </div>
-                </div>
+                    {c.name} {cnt}
+                  </button>
+                );
+              })}
+            </div>
+          )}
 
-                {/* Bottom Tap-to-Expand Gradient Overlay */}
-                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-center bg-gradient-to-t from-white via-white/90 to-transparent pt-12 pb-3">
-                  <span className="inline-flex items-center gap-1.5 rounded-full bg-black px-4 py-2 text-[11px] font-semibold text-white shadow-[0_6px_18px_rgba(0,0,0,0.18)]">
-                    <Maximize2 size={12} /> 탭하여 전체 리포트 자세히 보기
-                  </span>
-                </div>
+          {/* Compact Search + Batch AI Action */}
+          <div className="flex items-center gap-2">
+            {state.students.length > 5 && (
+              <div className="flex min-h-[38px] min-w-0 flex-1 items-center gap-2 rounded-full border border-[#E6E6E6] bg-[#FAFAFA] px-3.5 focus-within:border-black focus-within:bg-white">
+                <Search size={14} className="shrink-0 text-[#8C8C8C]" />
+                <input
+                  type="text"
+                  value={reportSearch}
+                  onChange={e => setReportSearch(e.target.value)}
+                  placeholder="학생 검색"
+                  className="min-w-0 flex-1 bg-transparent text-[16px] text-black placeholder:text-xs placeholder:text-[#A9A9A9] focus:outline-none"
+                />
+                {reportSearch && (
+                  <button
+                    type="button"
+                    onClick={() => setReportSearch("")}
+                    className="text-[#8C8C8C]"
+                    aria-label="검색 지우기"
+                  >
+                    <X size={13} />
+                  </button>
+                )}
               </div>
             )}
+            <button
+              type="button"
+              onClick={() => {
+                const clsName =
+                  selectedClassId === "all"
+                    ? "전체 학생"
+                    : classMap.get(selectedClassId) || "선택 반";
+                onAskAi(
+                  `${clsName} 오늘 학습 리포트 코멘트 작성하고 카톡 발송 초안 준비해줘`,
+                  true
+                );
+              }}
+              className={`inline-flex min-h-[38px] shrink-0 items-center justify-center gap-1.5 rounded-full bg-black px-4 text-xs font-semibold text-white active:opacity-85 ${
+                state.students.length <= 5 ? "w-full" : ""
+              }`}
+            >
+              <Sparkles size={13} /> AI 일괄 리포트 · 카톡
+            </button>
           </div>
+
+          {/* Fast Student Report List (Opens Full Report Only On Tap!) */}
+          {reportStudents.length === 0 ? (
+            <div className="space-y-3 rounded-[20px] border border-[#ECECEC] bg-[#FAFAFA] p-5 text-center">
+              <div className="mx-auto inline-flex h-11 w-11 items-center justify-center rounded-2xl bg-white text-black shadow-[0_2px_8px_rgba(0,0,0,0.06)]">
+                <FileText size={20} />
+              </div>
+              <div>
+                <div className="text-sm font-bold text-black">
+                  {state.students.length === 0
+                    ? "등록된 학생이 아직 없습니다"
+                    : "일치하는 학생이 없습니다"}
+                </div>
+                <p className="mt-1 text-xs text-[#757575]">
+                  {state.students.length === 0
+                    ? "기본 리포트 양식을 먼저 눌러 확인하거나 AI로 명단을 등록해 보세요."
+                    : "검색어나 반 필터를 변경해 보세요."}
+                </p>
+              </div>
+              {reportTemplate && (
+                <button
+                  type="button"
+                  onClick={() => openStudentReport()}
+                  className="inline-flex min-h-[40px] items-center justify-center gap-1.5 rounded-full bg-black px-5 text-xs font-semibold text-white"
+                >
+                  <FileText size={13} /> 기본 리포트 샘플 보기
+                </button>
+              )}
+            </div>
+          ) : (
+            <div className="space-y-2">
+              {reportStudents.map(stu => {
+                const rec = recordByStudent.get(stu.id);
+                const latestExam = rec?.exams?.[rec.exams.length - 1];
+                const hasAnyRecord = Boolean(
+                  rec &&
+                    (rec.attendance ||
+                      rec.homework ||
+                      rec.totalWrong > 0 ||
+                      rec.wrongCompleted ||
+                      latestExam ||
+                      rec.memo?.trim())
+                );
+                return (
+                  <button
+                    key={stu.id}
+                    type="button"
+                    onClick={() => openStudentReport(stu.id)}
+                    className="flex w-full items-center justify-between gap-3 rounded-[20px] border border-[#ECECEC] bg-white px-4 py-3.5 text-left transition-colors active:scale-[0.99] active:bg-[#F7F7F7]"
+                  >
+                    <div className="min-w-0 flex-1">
+                      <div className="flex items-center gap-2">
+                        <span className="truncate text-[14.5px] font-bold text-black">
+                          {stu.name}
+                        </span>
+                        <span className="shrink-0 text-[11px] text-[#8C8C8C]">
+                          {stu.grade} · {classMap.get(stu.classId) || ""}
+                        </span>
+                      </div>
+
+                      <div className="mt-1.5 flex flex-wrap items-center gap-1">
+                        {rec?.attendance && (
+                          <span
+                            className={`rounded-full px-2 py-0.5 text-[10px] font-semibold ${
+                              rec.attendance === "출석"
+                                ? "bg-black text-white"
+                                : "bg-[#FEE2E2] text-[#B91C1C]"
+                            }`}
+                          >
+                            {rec.attendance}
+                          </span>
+                        )}
+                        {rec?.homework && (
+                          <span className="rounded-full bg-[#F3F3F4] px-2 py-0.5 font-mono-tabular text-[10px] font-semibold text-black">
+                            과제 {rec.homework}
+                          </span>
+                        )}
+                        {rec && (rec.wrongCompleted || rec.totalWrong > 0) && (
+                          <span className="rounded-full bg-[#F3F3F4] px-2 py-0.5 font-mono-tabular text-[10px] font-semibold text-black">
+                            {rec.wrongCompleted
+                              ? "오답 완료"
+                              : `오답 ${rec.correctedCount}/${rec.totalWrong}`}
+                          </span>
+                        )}
+                        {latestExam ? (
+                          <span className="rounded-full bg-[#EFF6FF] px-2 py-0.5 font-mono-tabular text-[10px] font-bold text-[#1D4ED8]">
+                            {latestExam.score}점
+                          </span>
+                        ) : (
+                          <span className="rounded-full bg-[#F3F3F4] px-2 py-0.5 text-[10px] text-[#8C8C8C]">
+                            테스트 미응시
+                          </span>
+                        )}
+                        {!hasAnyRecord && (
+                          <span className="text-[10.5px] text-[#A0A0A0]">· 오늘 기록 대기</span>
+                        )}
+                      </div>
+
+                      {rec?.memo && (
+                        <p className="mt-1.5 truncate text-[11px] text-[#666666]">
+                          “{rec.memo}”
+                        </p>
+                      )}
+                    </div>
+
+                    <span className="inline-flex min-h-[34px] shrink-0 items-center gap-0.5 rounded-full bg-[#F3F3F4] px-3 text-[11.5px] font-semibold text-black">
+                      보기 <ChevronRight size={14} />
+                    </span>
+                  </button>
+                );
+              })}
+            </div>
+          )}
         </div>
       )}
 
@@ -857,15 +1006,44 @@ export function MobileVisualHub({
             transition={{ duration: 0.22, ease: [0.19, 1, 0.22, 1] }}
             className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col bg-[#F5F5F7]"
           >
-            {/* Top Viewer Header */}
-            <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#E8E8E8] bg-white px-3.5">
-              <div className="min-w-0">
-                <div className="truncate text-sm font-bold text-black">
-                  {previewStudent?.name ? `${previewStudent.name} 리포트` : "일일 리포트 상세"}
+            {/* Top Viewer Header with Prev/Next Student Navigation */}
+            <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#E8E8E8] bg-white px-3">
+              <div className="flex min-w-0 items-center gap-1.5">
+                {reportStudents.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => stepModalStudent(-1)}
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F3F3F4] text-black active:bg-[#E5E5E7]"
+                    aria-label="이전 학생 리포트"
+                  >
+                    <ChevronLeft size={17} />
+                  </button>
+                )}
+                <div className="min-w-0 px-1">
+                  <div className="flex items-center gap-1.5">
+                    <span className="truncate text-sm font-bold text-black">
+                      {previewStudent?.name || "샘플 리포트"}
+                    </span>
+                    {reportStudents.length > 1 && currentStudentIndex >= 0 && (
+                      <span className="shrink-0 font-mono-tabular text-[10.5px] text-[#8C8C8C]">
+                        {currentStudentIndex + 1}/{reportStudents.length}
+                      </span>
+                    )}
+                  </div>
+                  <div className="truncate text-[10.5px] text-[#8C8C8C]">
+                    {reportTemplate.name.split(" (")[0]}
+                  </div>
                 </div>
-                <div className="truncate text-[10.5px] text-[#8C8C8C]">
-                  {reportTemplate.name}
-                </div>
+                {reportStudents.length > 1 && (
+                  <button
+                    type="button"
+                    onClick={() => stepModalStudent(1)}
+                    className="inline-flex h-9 w-9 shrink-0 items-center justify-center rounded-full bg-[#F3F3F4] text-black active:bg-[#E5E5E7]"
+                    aria-label="다음 학생 리포트"
+                  >
+                    <ChevronRight size={17} />
+                  </button>
+                )}
               </div>
 
               <div className="flex shrink-0 items-center gap-1.5">
@@ -879,7 +1057,7 @@ export function MobileVisualHub({
                   }`}
                 >
                   {modalZoomed ? <ZoomOut size={13} /> : <ZoomIn size={13} />}
-                  {modalZoomed ? "화면 맞춤" : "확대"}
+                  {modalZoomed ? "맞춤" : "확대"}
                 </button>
                 <button
                   type="button"
@@ -891,27 +1069,6 @@ export function MobileVisualHub({
                 </button>
               </div>
             </div>
-
-            {/* Quick Student Switcher inside Full Viewer */}
-            {state.students.length > 1 && (
-              <div className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[#ECECEC] bg-white px-3.5 py-2">
-                {state.students.slice(0, 16).map(s => {
-                  const active = (previewStudent?.id || "") === s.id;
-                  return (
-                    <button
-                      key={s.id}
-                      type="button"
-                      onClick={() => setPreviewStudentId(s.id)}
-                      className={`min-h-[32px] shrink-0 rounded-full px-3 text-xs font-semibold transition-colors ${
-                        active ? "bg-black text-white" : "bg-[#F3F3F4] text-[#666666]"
-                      }`}
-                    >
-                      {s.name}
-                    </button>
-                  );
-                })}
-              </div>
-            )}
 
             {/* Full-Height Scrollable & Zoomable Report Canvas */}
             <div
@@ -953,8 +1110,21 @@ export function MobileVisualHub({
               </div>
             </div>
 
-            {/* Bottom Action Bar */}
+            {/* Bottom Action Bar: Share / Save PNG / AI Comment */}
             <div className="flex shrink-0 items-center gap-2 border-t border-[#E8E8E8] bg-white px-3.5 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                disabled={sharingPng}
+                onClick={() => void handleShareModalPng()}
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full border border-[#D4D4D4] bg-white text-xs font-semibold text-black active:bg-[#F5F5F5] disabled:opacity-40"
+              >
+                {sharingPng ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Share2 size={14} />
+                )}
+                공유
+              </button>
               <button
                 type="button"
                 disabled={exportingPng}
@@ -966,7 +1136,7 @@ export function MobileVisualHub({
                 ) : (
                   <Download size={14} />
                 )}
-                이미지 저장
+                저장
               </button>
               <button
                 type="button"
@@ -977,9 +1147,9 @@ export function MobileVisualHub({
                     true
                   );
                 }}
-                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full bg-black text-xs font-semibold text-white active:opacity-85"
+                className="inline-flex min-h-[44px] flex-[1.2] items-center justify-center gap-1.5 rounded-full bg-black text-xs font-semibold text-white active:opacity-85"
               >
-                <Sparkles size={14} /> AI 코멘트 · 카톡
+                <Sparkles size={14} /> AI 코멘트
               </button>
             </div>
           </motion.div>
