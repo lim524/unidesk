@@ -69,6 +69,7 @@ const TEMPLATE_ITEMS: Array<{
   desc: string;
   palette: [string, string, string];
   badge: string;
+  previewBars: number[];
 }> = [
   {
     id: "tpl-1",
@@ -77,9 +78,10 @@ const TEMPLATE_ITEMS: Array<{
     category: "Report",
     mode: "Cosmath Clean Blue",
     year: "2026",
-    desc: "출결·숙제 도장(Stamp), 5축 오각형 역량 레이더, 교재 진도 여정, 선생님 총평이 자동 바인딩됩니다.",
-    palette: ["#191F28", "#3182F6", "#EFF6FF"],
+    desc: "출결·과제·오답 점검, 테스트 성취도 그래프, 교재 진도 여정과 선생님 총평이 자동 바인딩됩니다.",
+    palette: ["#111827", "#2563EB", "#EFF6FF"],
     badge: "DAILY LEARNING REPORT",
+    previewBars: [64, 78, 86, 94],
   },
   {
     id: "tpl-2",
@@ -91,6 +93,7 @@ const TEMPLATE_ITEMS: Array<{
     desc: "웜 페이퍼 지면에 리본 넘버링(01~04), 교재 적중률 도넛, 6축 DNA 레이더, 1등급 전략을 담습니다.",
     palette: ["#1F242D", "#4C9AFF", "#F5F3EC"],
     badge: "SCHOOL EXAM ANALYSIS",
+    previewBars: [88, 72, 92, 84],
   },
   {
     id: "tpl-3",
@@ -99,9 +102,10 @@ const TEMPLATE_ITEMS: Array<{
     category: "Seasonal",
     mode: "Freeform Layers",
     year: "2026",
-    desc: "AI 텍스트-프리 보름달 배경 위에 휴원 일정과 학부모 성함을 자유 편집",
-    palette: ["#1E1B4B", "#D97706", "#FEF3C7"],
+    desc: "AI 텍스트-프리 감성 배경 위에 휴원 일정과 학부모 성함을 자유롭게 편집해 바로 발송합니다.",
+    palette: ["#2E1A12", "#B45309", "#FEF3C7"],
     badge: "SEASONAL GREETING",
+    previewBars: [52, 68, 74, 62],
   },
   {
     id: "tpl-4",
@@ -110,9 +114,10 @@ const TEMPLATE_ITEMS: Array<{
     category: "Notice",
     mode: "Freeform Layers",
     year: "2026",
-    desc: "모집 대상·개강 일정·혜택 입력 폼만으로 카톡/블로그 배포용 안내 이미지 즉시 완성",
-    palette: ["#92BAFF", "#0EA5E9", "#F5F3FF"],
+    desc: "모집 대상·개강 일정·혜택 입력 폼만으로 카톡/블로그 배포용 안내 이미지를 즉시 완성합니다.",
+    palette: ["#132C63", "#0EA5E9", "#F0F9FF"],
     badge: "ACADEMY NOTICE",
+    previewBars: [70, 82, 76, 90],
   },
 ];
 
@@ -129,86 +134,119 @@ export default function LandingPage() {
 
   return (
     <div className="min-h-screen bg-white text-black">
-      {/* Ultra-Thin Fixed Mathi Navbar (~40px) */}
+      {/* Clean Fixed Mathi Navbar — zero overflowing links on mobile, crisp full links on lg+ */}
       <header className="mathi-glass fixed top-0 right-0 left-0 z-50 border-b border-[#E8E8E8]">
-        <div className="mx-auto flex h-10 max-w-[1440px] items-center justify-between px-5 sm:px-8">
-          <Link href="/" className="focus:outline-none">
+        <div className="mx-auto flex h-12 max-w-[1440px] items-center justify-between gap-3 px-4 sm:px-8 lg:h-11">
+          <Link href="/" className="shrink-0 focus:outline-none">
             <UnideskLogo size="sm" showTagline />
           </Link>
 
-          <nav className="flex items-center gap-4 sm:gap-6">
+          {/* Desktop Navigation (lg+ only so links never clip or overflow) */}
+          <nav aria-label="주요 메뉴" className="hidden items-center gap-6 lg:flex">
             <RollLink href="/desk" label="Desk" />
             <RollLink href="/students" label="Students" />
             <RollLink href="/studio" label="Studio" />
             <RollLink href="/problems" label="Problems" />
             <RollLink href="/analytics" label="Analytics" />
             <RollLink href="/chat" label="Chat" />
-            <RollLink href="/settings" label="Settings" className="hidden md:inline-block" />
-            <span className="hidden h-3 w-px bg-[#E8E8E8] sm:inline-block" />
+            <span className="h-3 w-px bg-[#E8E8E8]" />
             <UserProfileMenu showWorkspaceLink />
           </nav>
+
+          {/* Mobile / Tablet Minimal Right Actions (no cramped hidden links) */}
+          <div className="flex shrink-0 items-center gap-2 lg:hidden">
+            <Link
+              href="/desk"
+              className="inline-flex min-h-[34px] items-center gap-1 bg-black px-3 py-1 font-mono-tabular text-[11px] font-semibold text-white transition-colors active:opacity-85"
+            >
+              시작하기 <ArrowUpRight size={12} />
+            </Link>
+            <UserProfileMenu showWorkspaceLink />
+          </div>
         </div>
       </header>
 
-      {/* 100svh Architectural Stage Hero (Directly inspired by mathi.jp) */}
-      <section className="relative flex h-[100svh] min-h-[680px] flex-col justify-between overflow-hidden pt-10">
-        {/* Top stage telemetry bar */}
-        <div className="mx-auto flex w-full max-w-[1440px] items-center justify-between px-5 pt-3 text-[11px] text-[#757575] sm:px-8">
-          <div className="flex items-center gap-3">
+      {/* 100svh Architectural Stage Hero */}
+      <section className="relative flex h-[100svh] min-h-[580px] flex-col justify-between overflow-hidden pt-12 sm:min-h-[680px] lg:pt-11">
+        {/* Subtle Architectural Hairline Grid Backdrop */}
+        <div
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 mx-auto max-w-[1440px]"
+        >
+          <div className="absolute inset-y-0 left-1/4 hidden w-px bg-black/[0.035] sm:block" />
+          <div className="absolute inset-y-0 left-1/2 w-px bg-black/[0.03]" />
+          <div className="absolute inset-y-0 left-3/4 hidden w-px bg-black/[0.035] sm:block" />
+        </div>
+
+        {/* Top Stage Telemetry Bar */}
+        <div className="relative z-10 mx-auto flex w-full max-w-[1440px] items-center justify-between px-4 pt-3 text-[11px] text-[#757575] sm:px-8">
+          <div className="flex items-center gap-2.5 sm:gap-3">
             <span>(Seoul, Korea)</span>
             <LiveKstClock />
           </div>
+          <span className="font-mono-tabular text-[10px] tracking-[0.08em] text-[#A9A9A9]">
+            ACADEMY OS · V2
+          </span>
         </div>
 
         {/* Center Editorial Statement */}
-        <div className="relative z-10 mx-auto my-auto flex w-full max-w-[1440px] flex-col items-center px-5 py-6 text-center sm:px-8">
+        <div className="relative z-10 mx-auto my-auto flex w-full max-w-[1440px] flex-col items-center px-5 py-4 text-center sm:px-8 sm:py-6">
           <motion.div
             initial={{ opacity: 0, y: 18 }}
             animate={{ opacity: 1, y: 0 }}
             transition={{ duration: 0.65, ease: [0.19, 1, 0.22, 1] }}
-            className="max-w-3xl space-y-6"
+            className="w-full max-w-3xl space-y-5 sm:space-y-6"
           >
-            <div className="inline-flex items-center gap-2 font-mono-tabular text-[11px] tracking-[0.08em] text-[#757575]">
+            <div className="inline-flex items-center gap-2 border border-[#E8E8E8] bg-white/90 px-3 py-1 font-mono-tabular text-[10px] tracking-[0.08em] text-[#555555] sm:text-[11px]">
               <span className="inline-block h-1.5 w-1.5 bg-accent" />
               AI-FIRST ACADEMY WORKSPACE
             </div>
 
-            <h1 className="text-3xl font-semibold tracking-[-0.04em] text-black sm:text-5xl sm:leading-[1.15] lg:text-[56px]">
+            <h1 className="text-[28px] font-semibold leading-[1.2] tracking-[-0.04em] text-black sm:text-5xl sm:leading-[1.15] lg:text-[58px]">
               선생님의 클릭을 1/10로 줄이는
               <br />
               하나의 학원 AI 데스크
             </h1>
 
-            <p className="mx-auto max-w-xl text-sm leading-relaxed text-[#757575] sm:text-base">
-              출결·진도 마감, 학생 통합 시트, 만능 리포트 템플릿, 시험지 타이핑·쌍둥이 출제와
+            <p className="mx-auto max-w-lg text-[13px] leading-[1.7] text-[#666666] sm:max-w-xl sm:text-base">
+              출결·진도 마감, 원탭 학생 시트, 만능 리포트 템플릿, 시험지 타이핑·쌍둥이 출제와
               카카오톡 자동 발송까지 한 줄의 지시로 연결합니다.
             </p>
 
-            <div className="flex flex-wrap items-center justify-center gap-3 pt-2">
+            <div className="mx-auto flex max-w-sm flex-col items-stretch justify-center gap-2.5 pt-1 sm:max-w-none sm:flex-row sm:items-center sm:gap-3 sm:pt-2">
               <Link
                 href="/desk"
-                className="inline-flex items-center gap-2 bg-black px-6 py-3 text-xs font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 bg-black px-6 py-3 text-xs font-semibold text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
               >
                 워크스페이스 시작하기 <ArrowUpRight size={14} />
               </Link>
               <a
                 href="#stage-showcase"
-                className="inline-flex items-center gap-2 border border-[#D1D1D1] bg-white px-6 py-3 text-xs font-medium text-black transition-colors hover:border-black"
+                className="inline-flex min-h-[44px] items-center justify-center gap-2 border border-[#D1D1D1] bg-white px-6 py-3 text-xs font-semibold text-black transition-colors hover:border-black"
               >
                 핵심 기능 둘러보기 <ArrowDown size={14} />
               </a>
+            </div>
+
+            {/* Crisp Editorial Capability Index Strip */}
+            <div className="flex flex-wrap items-center justify-center gap-x-4 gap-y-1.5 pt-1 font-mono-tabular text-[10.5px] text-[#8C8C8C]">
+              <span>01 원탭 출결·과제</span>
+              <span className="text-[#DCDCDC]">/</span>
+              <span>02 만능 리포트·카톡</span>
+              <span className="text-[#DCDCDC]">/</span>
+              <span>03 2-Pass 쌍둥이 출제</span>
             </div>
           </motion.div>
         </div>
 
         {/* Monumental Bottom-Anchored Wordmark + Soft Floor Reflection (Signature Mathi) */}
-        <div className="pointer-events-none relative mx-auto w-full max-w-[1440px] px-4 pb-1 select-none sm:px-8">
-          <div className="text-center font-bold tracking-[-0.06em] text-black leading-[0.82] text-[clamp(62px,15.5vw,210px)]">
+        <div className="pointer-events-none relative z-10 mx-auto w-full max-w-[1440px] px-3 pb-1 select-none sm:px-8">
+          <div className="text-center font-bold tracking-[-0.06em] text-black leading-[0.82] text-[clamp(54px,16vw,210px)]">
             <span className="text-accent">u</span>nidesk
           </div>
           <div
             aria-hidden="true"
-            className="h-7 overflow-hidden text-center font-bold tracking-[-0.06em] text-black/10 leading-[0.82] text-[clamp(62px,15.5vw,210px)]"
+            className="h-5 overflow-hidden text-center font-bold tracking-[-0.06em] text-black/10 leading-[0.82] text-[clamp(54px,16vw,210px)] sm:h-7"
             style={{
               transform: "scaleY(-1)",
               maskImage: "linear-gradient(to bottom, rgba(0,0,0,0.45), transparent 85%)",
@@ -220,8 +258,8 @@ export default function LandingPage() {
         </div>
 
         {/* Ultra-thin Stage Footer */}
-        <div className="border-t border-[#E8E8E8]">
-          <div className="mx-auto flex h-9 max-w-[1440px] items-center justify-between px-5 text-[11px] text-[#757575] sm:px-8">
+        <div className="relative z-10 border-t border-[#E8E8E8] bg-white/90">
+          <div className="mx-auto flex h-9 max-w-[1440px] items-center justify-between px-4 text-[10.5px] text-[#757575] sm:px-8 sm:text-[11px]">
             <span>© 2026 unidesk</span>
             <a href="#stage-showcase" className="transition hover:text-black">
               Scroll to Explore ↓
@@ -236,14 +274,14 @@ export default function LandingPage() {
         </div>
       </section>
 
-      {/* Page 2: Full-Viewport Scroll-Driven Stage Showcase (01 -> 04) */}
+      {/* Page 2: Full-Viewport Scroll-Driven Stage Showcase (01 -> 04, Sticky on BOTH Mobile & Desktop) */}
       <StageScrollShowcase />
 
       {/* Section 2: Asymmetric Swiss Editorial Index (Hover-Dimming Table) */}
-      <section id="system-index" className="border-t border-[#E8E8E8] py-24 sm:py-32">
-        <div className="mx-auto grid max-w-[1440px] gap-12 px-5 sm:px-8 lg:grid-cols-12">
+      <section id="system-index" className="border-t border-[#E8E8E8] py-16 sm:py-28 lg:py-32">
+        <div className="mx-auto grid max-w-[1440px] gap-10 px-4 sm:gap-12 sm:px-8 lg:grid-cols-12">
           <div className="lg:col-span-4">
-            <div className="sticky top-20 space-y-5">
+            <div className="space-y-4 lg:sticky lg:top-20 lg:space-y-5">
               <div className="flex items-center gap-2 font-mono-tabular text-[11px] text-[#757575]">
                 <span className="inline-block h-1.5 w-1.5 bg-accent" />
                 01 — WORKSPACE ARCHITECTURE
@@ -251,7 +289,7 @@ export default function LandingPage() {
               <h2 className="text-2xl font-semibold tracking-[-0.03em] text-black sm:text-[30px] sm:leading-[1.25]">
                 복잡한 학원 메뉴를
                 <br />
-                4개의 직선 동선으로
+                5개의 직선 동선으로
               </h2>
               <p className="max-w-xs text-[13px] leading-[1.75] text-[#757575]">
                 모든 화면에 상시 AI 코파일럿이 연결됩니다.
@@ -260,7 +298,7 @@ export default function LandingPage() {
               </p>
               <Link
                 href="/desk"
-                className="inline-flex items-center gap-2 bg-black px-5 py-2.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
+                className="inline-flex min-h-[42px] items-center gap-2 bg-black px-5 py-2.5 text-xs font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
               >
                 오늘의 데스크 시작하기 <ArrowUpRight size={14} />
               </Link>
@@ -282,22 +320,35 @@ export default function LandingPage() {
                   <Link
                     key={row.no}
                     href={row.href}
-                    className="mathi-index-row group grid grid-cols-1 gap-2 border-b border-[#E8E8E8] py-5 sm:grid-cols-12 sm:items-center sm:gap-0"
+                    className="mathi-index-row group grid grid-cols-1 gap-2 border-b border-[#E8E8E8] py-4 active:bg-[#FAFAFA] sm:grid-cols-12 sm:items-center sm:gap-0 sm:py-5"
                   >
-                    <span className="font-mono-tabular text-xs text-[#A9A9A9] group-hover:text-accent sm:col-span-1">
-                      {row.no}
-                    </span>
+                    <div className="flex items-center justify-between sm:contents">
+                      <span className="font-mono-tabular text-xs font-semibold text-[#A9A9A9] group-hover:text-accent sm:col-span-1">
+                        {row.no}
+                      </span>
+                      <span className="font-mono-tabular text-[10.5px] text-black sm:hidden">
+                        {row.permission}
+                      </span>
+                    </div>
                     <div className="sm:col-span-4">
-                      <div className="text-[15px] font-medium tracking-[-0.02em] text-black">
-                        {row.title}
+                      <div className="flex items-center justify-between gap-2 sm:block">
+                        <div className="text-[15px] font-semibold tracking-[-0.02em] text-black sm:font-medium">
+                          {row.title}
+                        </div>
+                        <ArrowUpRight
+                          size={15}
+                          className="shrink-0 text-[#A9A9A9] sm:hidden"
+                        />
                       </div>
                       <div className="text-[11px] text-[#A9A9A9]">{row.subtitle}</div>
                     </div>
-                    <span className="text-xs text-[#757575] sm:col-span-3">{row.scope}</span>
-                    <span className="font-mono-tabular text-[11px] text-[#757575] sm:col-span-2">
+                    <span className="text-xs text-[#666666] sm:col-span-3 sm:text-[#757575]">
+                      {row.scope}
+                    </span>
+                    <span className="hidden font-mono-tabular text-[11px] text-[#757575] sm:col-span-2 sm:inline">
                       {row.engine}
                     </span>
-                    <span className="inline-flex items-center justify-between font-mono-tabular text-[11px] text-black sm:col-span-2 sm:justify-end sm:gap-2">
+                    <span className="hidden items-center justify-end gap-2 font-mono-tabular text-[11px] text-black sm:col-span-2 sm:inline-flex">
                       <span>{row.permission}</span>
                       <ArrowUpRight
                         size={14}
@@ -313,8 +364,8 @@ export default function LandingPage() {
       </section>
 
       {/* Section 3: Universal Template Gallery (/works/ style Filter + □ | ー View Switcher) */}
-      <section className="border-t border-[#E8E8E8] py-24 sm:py-32">
-        <div className="mx-auto max-w-[1440px] px-5 sm:px-8">
+      <section className="border-t border-[#E8E8E8] py-16 sm:py-28 lg:py-32">
+        <div className="mx-auto max-w-[1440px] px-4 sm:px-8">
           <div className="flex flex-col justify-between gap-4 border-b border-[#E8E8E8] pb-5 sm:flex-row sm:items-end">
             <div>
               <div className="flex items-center gap-2 font-mono-tabular text-[11px] text-[#757575]">
@@ -326,13 +377,13 @@ export default function LandingPage() {
               </h2>
             </div>
 
-            {/* Inline Typographic Filter + □ | ー View Switcher (No pill outlines) */}
-            <div className="flex flex-wrap items-center justify-between gap-6 text-xs">
-              <div className="flex flex-wrap items-center gap-4">
+            {/* Inline Typographic Filter + □ | ー View Switcher */}
+            <div className="flex flex-wrap items-center justify-between gap-4 text-xs sm:gap-6">
+              <div className="flex flex-wrap items-center gap-3 sm:gap-4">
                 <button
                   type="button"
                   onClick={() => setFilterOpen(v => !v)}
-                  className="font-medium text-black"
+                  className="min-h-[34px] font-medium text-black sm:min-h-0"
                 >
                   Filter {filterOpen ? "−" : "+"}
                 </button>
@@ -342,9 +393,9 @@ export default function LandingPage() {
                       key={f}
                       type="button"
                       onClick={() => setActiveFilter(f)}
-                      className={`transition-colors ${
+                      className={`min-h-[34px] transition-colors sm:min-h-0 ${
                         activeFilter === f
-                          ? "font-medium text-accent"
+                          ? "font-semibold text-accent"
                           : "text-[#A0A0A0] hover:text-black"
                       }`}
                     >
@@ -357,7 +408,9 @@ export default function LandingPage() {
                 <button
                   type="button"
                   onClick={() => setViewMode("gallery")}
-                  className={viewMode === "gallery" ? "text-black" : "text-[#A9A9A9] hover:text-black"}
+                  className={`min-h-[34px] px-1 sm:min-h-0 sm:px-0 ${
+                    viewMode === "gallery" ? "text-black" : "text-[#A9A9A9] hover:text-black"
+                  }`}
                   aria-label="갤러리 보기"
                 >
                   □
@@ -366,7 +419,9 @@ export default function LandingPage() {
                 <button
                   type="button"
                   onClick={() => setViewMode("list")}
-                  className={viewMode === "list" ? "text-black" : "text-[#A9A9A9] hover:text-black"}
+                  className={`min-h-[34px] px-1 sm:min-h-0 sm:px-0 ${
+                    viewMode === "list" ? "text-black" : "text-[#A9A9A9] hover:text-black"
+                  }`}
                   aria-label="리스트 보기"
                 >
                   ー
@@ -375,9 +430,9 @@ export default function LandingPage() {
             </div>
           </div>
 
-          {/* Gallery View (Monochrome default -> Full Color on Hover, 0px radius, tight gap) */}
+          {/* Gallery View (Full color on mobile touch, Signature monochrome -> full color hover on desktop) */}
           {viewMode === "gallery" ? (
-            <div className="mt-6 grid gap-[6px] sm:grid-cols-2">
+            <div className="mt-6 grid gap-3 sm:grid-cols-2 sm:gap-[8px]">
               {filteredTemplates.map(item => (
                 <Link
                   key={item.id}
@@ -385,28 +440,42 @@ export default function LandingPage() {
                   className="group block border border-[#E8E8E8] bg-white transition-colors hover:border-black"
                 >
                   <div
-                    className="relative flex h-64 flex-col justify-between p-7 grayscale transition-all duration-500 group-hover:grayscale-0"
+                    className="relative flex h-56 flex-col justify-between overflow-hidden p-5 transition-all duration-500 sm:h-64 sm:p-7 md:grayscale md:group-hover:grayscale-0"
                     style={{
                       background: `linear-gradient(145deg, ${item.palette[0]} 0%, ${item.palette[1]} 100%)`,
                     }}
                   >
+                    {/* Subtle Architectural Mini-Card Decorative Preview */}
+                    <div
+                      aria-hidden="true"
+                      className="pointer-events-none absolute top-5 right-5 flex items-end gap-1.5 opacity-30 transition-opacity duration-300 group-hover:opacity-65"
+                    >
+                      {item.previewBars.map((h, idx) => (
+                        <span
+                          key={idx}
+                          className="w-2 bg-white"
+                          style={{ height: `${Math.round(h * 0.42)}px` }}
+                        />
+                      ))}
+                    </div>
+
                     <div className="flex items-center justify-between text-[10px] font-mono-tabular text-white/80">
                       <span>{item.no}</span>
-                      <span>{item.badge}</span>
+                      <span className="border border-white/25 px-2 py-0.5">{item.badge}</span>
                     </div>
                     <div>
-                      <div className="h-px w-12 bg-white/40" />
-                      <div className="mt-4 text-xl font-semibold tracking-[-0.02em] text-white">
+                      <div className="h-px w-10 bg-white/45" />
+                      <div className="mt-3 text-lg font-semibold tracking-[-0.02em] text-white sm:mt-4 sm:text-xl">
                         {item.title}
                       </div>
-                      <p className="mt-1.5 max-w-md text-xs leading-relaxed text-white/80">
+                      <p className="mt-1.5 max-w-md text-xs leading-relaxed text-white/85">
                         {item.desc}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center justify-between px-4 py-3 text-xs">
-                    <span className="font-medium text-black">{item.title}</span>
-                    <span className="font-mono-tabular text-[11px] text-[#757575]">
+                  <div className="flex items-center justify-between gap-2 px-4 py-3 text-xs">
+                    <span className="truncate font-medium text-black">{item.title}</span>
+                    <span className="shrink-0 font-mono-tabular text-[11px] text-[#757575]">
                       {item.mode} · {item.year}
                     </span>
                   </div>
@@ -419,12 +488,16 @@ export default function LandingPage() {
                 <Link
                   key={item.id}
                   href="/studio"
-                  className="mathi-index-row grid grid-cols-12 items-center border-b border-[#E8E8E8] py-4 text-xs"
+                  className="mathi-index-row grid grid-cols-12 items-center gap-2 border-b border-[#E8E8E8] py-4 text-xs"
                 >
-                  <span className="col-span-1 font-mono-tabular text-[#A9A9A9]">{item.no}</span>
-                  <span className="col-span-4 font-medium text-black">{item.title}</span>
+                  <span className="col-span-2 font-mono-tabular text-[#A9A9A9] sm:col-span-1">
+                    {item.no}
+                  </span>
+                  <span className="col-span-6 truncate font-medium text-black sm:col-span-4">
+                    {item.title}
+                  </span>
                   <span className="col-span-4 hidden text-[#757575] sm:inline">{item.desc}</span>
-                  <span className="col-span-5 text-right font-mono-tabular text-[#757575] sm:col-span-3">
+                  <span className="col-span-4 truncate text-right font-mono-tabular text-[#757575] sm:col-span-3">
                     {item.mode}
                   </span>
                 </Link>
@@ -435,8 +508,8 @@ export default function LandingPage() {
       </section>
 
       {/* Section 4: Versuch-inspired AI Architecture & Permission Lab */}
-      <section className="relative overflow-hidden border-t border-[#E8E8E8] py-24 sm:py-32">
-        <div className="mx-auto grid max-w-[1440px] gap-10 px-5 sm:px-8 lg:grid-cols-12">
+      <section className="relative overflow-hidden border-t border-[#E8E8E8] py-16 sm:py-28 lg:py-32">
+        <div className="mx-auto grid max-w-[1440px] gap-10 px-4 sm:px-8 lg:grid-cols-12">
           <div className="lg:col-span-5">
             <div className="flex items-center gap-2 font-mono-tabular text-[11px] text-[#757575]">
               <span className="inline-block h-1.5 w-1.5 bg-accent" />
@@ -448,7 +521,7 @@ export default function LandingPage() {
               되돌리기와 승인 게이트로 지킵니다
             </h2>
 
-            <div className="mt-8 space-y-0 border-t border-[#E8E8E8]">
+            <div className="mt-6 space-y-0 border-t border-[#E8E8E8] sm:mt-8">
               {[
                 {
                   tier: "TIER 01",
@@ -467,9 +540,9 @@ export default function LandingPage() {
                 },
               ].map(t => (
                 <div key={t.tier} className="border-b border-[#E8E8E8] py-4">
-                  <div className="flex items-center justify-between">
+                  <div className="flex items-center justify-between gap-2">
                     <span className="text-sm font-medium text-black">{t.name}</span>
-                    <span className="font-mono-tabular text-[11px] font-semibold text-accent">
+                    <span className="shrink-0 font-mono-tabular text-[11px] font-semibold text-accent">
                       {t.tier}
                     </span>
                   </div>
@@ -480,19 +553,19 @@ export default function LandingPage() {
           </div>
 
           {/* Interactive Draggable Versuch-Style Letter Tiles & Frosted Glass Drawer */}
-          <div className="relative flex min-h-[380px] flex-col justify-between border border-[#E8E8E8] bg-[#FAFAFA] p-6 lg:col-span-7">
-            <div className="flex items-center justify-between font-mono-tabular text-[11px] text-[#757575]">
-              <span>VERSUCH / INTERACTIVE AI STACK (DRAG TILES)</span>
+          <div className="relative flex min-h-[320px] flex-col justify-between border border-[#E8E8E8] bg-[#FAFAFA] p-5 sm:min-h-[380px] sm:p-6 lg:col-span-7">
+            <div className="flex items-center justify-between gap-2 font-mono-tabular text-[10.5px] text-[#757575] sm:text-[11px]">
+              <span className="truncate">INTERACTIVE AI STACK (DRAG TILES)</span>
               <button
                 type="button"
                 onClick={() => setLabInfoOpen(v => !v)}
-                className="text-black hover:text-accent"
+                className="shrink-0 text-black hover:text-accent"
               >
                 Info {labInfoOpen ? "−" : "+"}
               </button>
             </div>
 
-            <div className="relative my-8 flex flex-wrap items-center justify-center gap-4">
+            <div className="relative my-6 flex flex-wrap items-center justify-center gap-3 sm:my-8 sm:gap-4">
               {[
                 { glyph: "AI", sub: "Reasoning", violet: true },
                 { glyph: "VIS", sub: "Visual", violet: false },
@@ -503,26 +576,28 @@ export default function LandingPage() {
                 <motion.div
                   key={tile.glyph}
                   drag
-                  dragConstraints={{ left: -40, right: 40, top: -30, bottom: 30 }}
+                  dragConstraints={{ left: -32, right: 32, top: -24, bottom: 24 }}
                   whileHover={{ y: -6, scale: 1.04 }}
                   whileTap={{ scale: 0.96, cursor: "grabbing" }}
                   transition={{ type: "spring", stiffness: 360, damping: 24 }}
-                  className="flex h-24 w-24 cursor-grab flex-col items-center justify-center border border-[#E8E8E8] bg-white select-none"
+                  className="flex h-[74px] w-[74px] cursor-grab flex-col items-center justify-center border border-[#E8E8E8] bg-white select-none sm:h-24 sm:w-24"
                   style={{ rotate: `${(idx - 2) * 3}deg` }}
                 >
                   <span
-                    className={`text-3xl font-bold tracking-[-0.05em] ${
+                    className={`text-2xl font-bold tracking-[-0.05em] sm:text-3xl ${
                       tile.violet ? "text-accent" : "text-black"
                     }`}
                   >
                     {tile.glyph}
                   </span>
-                  <span className="mt-1 font-mono-tabular text-[10px] text-[#757575]">{tile.sub}</span>
+                  <span className="mt-1 font-mono-tabular text-[9.5px] text-[#757575] sm:text-[10px]">
+                    {tile.sub}
+                  </span>
                 </motion.div>
               ))}
             </div>
 
-            <div className="flex flex-wrap items-end justify-between gap-4">
+            <div className="flex flex-col items-stretch justify-between gap-4 sm:flex-row sm:items-end">
               {labInfoOpen && (
                 <div className="mathi-glass max-w-md border border-[#E8E8E8] p-3.5 text-[11px] leading-relaxed text-[#757575]">
                   <strong className="font-medium text-black">AI Pipeline:</strong> 고난도 수학 변형·검산은{" "}
@@ -535,7 +610,7 @@ export default function LandingPage() {
               {/* The single intentional 999px monospace pill CTA matching mathi Versuch */}
               <Link
                 href="/desk"
-                className="inline-flex items-center gap-2 rounded-full border border-[#111111] bg-white px-5 py-2 font-mono-tabular text-[11px] font-medium tracking-[0.08em] text-black uppercase transition-colors hover:border-accent hover:bg-accent-hover hover:text-accent-hover-fg"
+                className="inline-flex min-h-[42px] items-center justify-center gap-2 rounded-full border border-[#111111] bg-white px-5 py-2 font-mono-tabular text-[11px] font-medium tracking-[0.08em] text-black uppercase transition-colors hover:border-accent hover:bg-accent-hover hover:text-accent-hover-fg"
               >
                 LAUNCH WORKSPACE →
               </Link>
@@ -545,21 +620,21 @@ export default function LandingPage() {
       </section>
 
       {/* Pale-gray Oversized Watermark Footer */}
-      <footer className="relative overflow-hidden border-t border-[#E8E8E8] pt-16">
+      <footer className="relative overflow-hidden border-t border-[#E8E8E8] pt-12 sm:pt-16">
         <div
           aria-hidden="true"
-          className="pointer-events-none select-none text-center font-bold tracking-[-0.06em] text-[#EFEFEF] leading-[0.82] text-[clamp(56px,14vw,190px)]"
+          className="pointer-events-none select-none text-center font-bold tracking-[-0.06em] text-[#EFEFEF] leading-[0.82] text-[clamp(52px,15vw,190px)]"
         >
           unidesk
         </div>
-        <div className="border-t border-[#E8E8E8] bg-white">
-          <div className="mx-auto flex h-11 max-w-[1440px] items-center justify-between px-5 text-[11px] text-[#757575] sm:px-8">
+        <div className="border-t border-[#E8E8E8] bg-white pb-[env(safe-area-inset-bottom)]">
+          <div className="mx-auto flex max-w-[1440px] flex-col items-center justify-between gap-2 px-4 py-3 text-[11px] text-[#757575] sm:h-11 sm:flex-row sm:px-8 sm:py-0">
             <span>© 2026 unidesk — AI Academy Desk</span>
-            <div className="flex items-center gap-5">
+            <div className="flex flex-wrap items-center justify-center gap-4 sm:gap-5">
               <RollLink href="/desk" label="Desk" />
+              <RollLink href="/students" label="Students" />
               <RollLink href="/studio" label="Studio" />
               <RollLink href="/problems" label="Problems" />
-              <RollLink href="/analytics" label="Analytics" />
             </div>
           </div>
         </div>

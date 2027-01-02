@@ -1,16 +1,19 @@
 "use client";
 
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
+import { ArrowLeft, Sparkles } from "lucide-react";
 import { UnideskLogo } from "@/components/brand/UnideskLogo";
 import { UserProfileMenu } from "@/components/auth/UserProfileMenu";
 import { LiveKstClock, RollLink } from "@/components/motion/MathiPrimitives";
 import { WorkspaceAuthGate, useAuth } from "@/core/auth/AuthProvider";
 import { UnideskStoreProvider, useUnidesk } from "@/core/store/UnideskStoreProvider";
+import { useIsMobile } from "@/core/hooks/useIsMobile";
 import { GlobalCopilotSidebar } from "@/components/copilot/GlobalCopilotSidebar";
 import { MobileBottomNav } from "@/components/mobile/MobileBottomNav";
+import { MobileAiNativeApp } from "@/components/mobile/MobileAiNativeApp";
 
 const NAV_ITEMS = [
   { href: "/desk", no: "01", label: "Desk", kor: "오늘의 데스크" },
@@ -26,6 +29,8 @@ const NAV_ITEMS = [
 
 function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
+  const isMobile = useIsMobile();
+  const [classicMobileMode, setClassicMobileMode] = useState(false);
   const { workspace, serverPoints } = useAuth();
   const { state, cloudSync, copilotOpen, setCopilotOpen, setUiContext } = useUnidesk();
 
@@ -37,10 +42,44 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
   const draftKakao = state.kakaoJobs.filter(j => j.status === "draft" || j.status === "approved").length;
   const openMemos = (state.memos || []).filter(m => !m.done).length;
   const isFullChatPage = pathname === "/chat" || pathname.startsWith("/chat/");
+  const isMobileUtilityRoute =
+    pathname.startsWith("/tools") ||
+    pathname.startsWith("/settings") ||
+    pathname.startsWith("/admin");
   const activeNav = NAV_ITEMS.find(
     item => pathname === item.href || pathname.startsWith(`${item.href}/`)
   );
   const pointsBalance = serverPoints?.balance ?? state.settings.aiPointsBalance;
+
+  // Smartphone Default: Dedicated ChatGPT / Gemini-style AI & Visual-only App
+  if (isMobile && !classicMobileMode && !isMobileUtilityRoute) {
+    return (
+      <MobileAiNativeApp onSwitchToClassicMode={() => setClassicMobileMode(true)} />
+    );
+  }
+
+  // Smartphone Utility Page (/tools, /settings, /admin) with sleek back-to-AI bar
+  if (isMobile && !classicMobileMode && isMobileUtilityRoute) {
+    return (
+      <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-white text-black print:block print:h-auto print:overflow-visible">
+        <header className="no-print z-40 flex h-13 shrink-0 items-center justify-between gap-2 border-b border-[#EFEFEF] bg-white/95 px-3 backdrop-blur-md">
+          <Link
+            href="/desk"
+            className="inline-flex min-h-[36px] items-center gap-1.5 rounded-full bg-[#F3F3F4] px-3 text-xs font-semibold text-black active:bg-[#E8E8EA]"
+          >
+            <ArrowLeft size={14} /> AI 홈
+          </Link>
+          <span className="truncate text-xs font-bold text-black">
+            {activeNav?.kor || "관리"}
+          </span>
+          <UserProfileMenu localFallbackName={state.settings.directorName} />
+        </header>
+        <main className="min-h-0 flex-1 overflow-y-auto px-3.5 py-4 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
+          {children}
+        </main>
+      </div>
+    );
+  }
 
   return (
     <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-white text-black print:block print:h-auto print:w-auto print:overflow-visible">
@@ -125,6 +164,16 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
               >
                 <span className="sm:hidden">승인 ({pendingApprovals})</span>
                 <span className="hidden sm:inline">APPROVAL ({pendingApprovals})</span>
+              </button>
+            )}
+
+            {classicMobileMode && (
+              <button
+                type="button"
+                onClick={() => setClassicMobileMode(false)}
+                className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-black px-2.5 font-mono-tabular text-[10.5px] font-semibold text-white md:hidden"
+              >
+                <Sparkles size={11} /> AI 화면
               </button>
             )}
 
