@@ -668,31 +668,31 @@ export default function AcademyToolsPage() {
       {activeApp &&
         typeof document !== "undefined" &&
         createPortal(
-          <div className="fixed inset-0 z-[9999] flex h-screen w-screen flex-col bg-white">
+          <div className="fixed inset-0 z-[9999] flex h-[100dvh] w-full flex-col bg-white">
           {/* Fullscreen Top Toolbar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#E8E8E8] bg-[#FAFAFA] px-4 py-2.5 sm:px-6">
-            <div className="flex min-w-0 items-center gap-3">
+          <div className="flex items-center justify-between gap-2 border-b border-[#E8E8E8] bg-[#FAFAFA] px-3 py-2 sm:flex-wrap sm:gap-3 sm:px-6 sm:py-2.5">
+            <div className="flex min-w-0 items-center gap-2 sm:gap-3">
               <button
                 type="button"
                 onClick={closeActiveApp}
-                className="inline-flex shrink-0 items-center gap-1.5 border border-black bg-white px-3 py-1.5 font-mono-tabular text-[11px] font-semibold text-black transition-colors hover:bg-black hover:text-white"
+                className="inline-flex min-h-[36px] shrink-0 items-center gap-1.5 border border-black bg-white px-2.5 py-1.5 font-mono-tabular text-[11px] font-semibold text-black transition-colors hover:bg-black hover:text-white sm:min-h-0 sm:px-3"
                 title="목록으로 돌아가기 (ESC)"
               >
-                <ArrowLeft size={12} /> 목록
-                <kbd className="ml-0.5 border border-current/25 px-1 text-[9px] opacity-75">ESC</kbd>
+                <ArrowLeft size={13} /> 목록
+                <kbd className="ml-0.5 hidden border border-current/25 px-1 text-[9px] opacity-75 sm:inline">ESC</kbd>
               </button>
 
-              <div className="h-4 w-px shrink-0 bg-[#DCDCDC]" />
+              <div className="hidden h-4 w-px shrink-0 bg-[#DCDCDC] sm:block" />
 
               <div className="min-w-0">
-                <div className="flex items-center gap-2">
-                  <h2 className="truncate text-sm font-semibold text-black">{activeApp.title}</h2>
+                <div className="flex items-center gap-1.5 sm:gap-2">
+                  <h2 className="truncate text-xs font-semibold text-black sm:text-sm">{activeApp.title}</h2>
                   {activeApp.isPreset ? (
-                    <span className="shrink-0 border border-black bg-white px-1.5 py-0.5 font-mono-tabular text-[9px] font-semibold text-black">
+                    <span className="hidden shrink-0 border border-black bg-white px-1.5 py-0.5 font-mono-tabular text-[9px] font-semibold text-black sm:inline">
                       예시
                     </span>
                   ) : (
-                    <span className="shrink-0 bg-black px-1.5 py-0.5 font-mono-tabular text-[9px] font-semibold text-white">
+                    <span className="hidden shrink-0 bg-black px-1.5 py-0.5 font-mono-tabular text-[9px] font-semibold text-white sm:inline">
                       MY TOOL
                     </span>
                   )}
@@ -700,14 +700,15 @@ export default function AcademyToolsPage() {
               </div>
             </div>
 
-            <div className="flex shrink-0 flex-wrap items-center gap-1.5">
+            <div className="flex shrink-0 items-center gap-1.5">
               {activeApp.isPreset && (
                 <button
                   type="button"
                   onClick={() => handleForkPreset(activeApp)}
-                  className="inline-flex items-center gap-1 border border-[#D4D4D4] bg-white px-2.5 py-1.5 font-mono-tabular text-[10px] font-medium text-black hover:border-black"
+                  className="inline-flex min-h-[36px] items-center gap-1 border border-[#D4D4D4] bg-white px-2.5 py-1.5 font-mono-tabular text-[10px] font-medium text-black hover:border-black sm:min-h-0"
+                  title="내 버전으로 복제"
                 >
-                  <Copy size={11} /> 내 버전으로 복제
+                  <Copy size={12} /> <span className="hidden sm:inline">내 버전으로 복제</span>
                 </button>
               )}
 
@@ -715,16 +716,17 @@ export default function AcademyToolsPage() {
                 <button
                   type="button"
                   onClick={handleUndoHtml}
-                  className="inline-flex items-center gap-1 border border-[#D4D4D4] bg-white px-2.5 py-1.5 font-mono-tabular text-[10px] text-[#555555] hover:border-black hover:text-black"
+                  className="inline-flex min-h-[36px] items-center gap-1 border border-[#D4D4D4] bg-white px-2.5 py-1.5 font-mono-tabular text-[10px] text-[#555555] hover:border-black hover:text-black sm:min-h-0"
+                  title="되돌리기"
                 >
-                  <RotateCcw size={11} /> 되돌리기
+                  <RotateCcw size={12} /> <span className="hidden sm:inline">되돌리기</span>
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={() => sandboxRef.current?.print()}
-                className="inline-flex items-center gap-1 border border-[#D4D4D4] bg-white px-2.5 py-1.5 font-mono-tabular text-[10px] text-[#555555] hover:border-black hover:text-black"
+                className="hidden items-center gap-1 border border-[#D4D4D4] bg-white px-2.5 py-1.5 font-mono-tabular text-[10px] text-[#555555] hover:border-black hover:text-black sm:inline-flex"
               >
                 <Printer size={11} /> 인쇄
               </button>
@@ -732,7 +734,7 @@ export default function AcademyToolsPage() {
               <button
                 type="button"
                 onClick={() => setShowCode(v => !v)}
-                className={`inline-flex items-center gap-1 border px-2.5 py-1.5 font-mono-tabular text-[10px] ${
+                className={`hidden items-center gap-1 border px-2.5 py-1.5 font-mono-tabular text-[10px] sm:inline-flex ${
                   showCode
                     ? "border-black bg-black text-white"
                     : "border-[#D4D4D4] bg-white text-[#555555] hover:border-black hover:text-black"
@@ -745,20 +747,20 @@ export default function AcademyToolsPage() {
                 <button
                   type="button"
                   onClick={() => handleDeleteApp(activeApp)}
-                  className="inline-flex items-center gap-1 border border-[#D4D4D4] bg-white px-2 py-1.5 text-[#757575] hover:border-[#DC2626] hover:text-[#DC2626]"
+                  className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center border border-[#D4D4D4] bg-white px-2 py-1.5 text-[#757575] hover:border-[#DC2626] hover:text-[#DC2626] sm:min-h-0 sm:min-w-0"
                   title="이 기능 삭제"
                 >
-                  <Trash2 size={12} />
+                  <Trash2 size={13} />
                 </button>
               )}
 
               <button
                 type="button"
                 onClick={closeActiveApp}
-                className="inline-flex items-center gap-1 border border-[#D4D4D4] bg-white px-2 py-1.5 text-[#555555] hover:border-black hover:text-black"
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center border border-[#D4D4D4] bg-white px-2 py-1.5 text-[#555555] hover:border-black hover:text-black sm:min-h-0 sm:min-w-0"
                 title="닫기 (ESC)"
               >
-                <X size={13} />
+                <X size={14} />
               </button>
             </div>
           </div>
@@ -866,10 +868,10 @@ export default function AcademyToolsPage() {
               e.preventDefault();
               void handleEditOrFixActiveApp("edit");
             }}
-            className="flex items-center gap-2.5 border-t border-[#E8E8E8] bg-[#FAFAFA] px-5 py-2.5"
+            className="flex items-center gap-2 border-t border-[#E8E8E8] bg-[#FAFAFA] px-3 py-2 pb-[calc(0.5rem+env(safe-area-inset-bottom))] sm:gap-2.5 sm:px-5 sm:py-2.5"
           >
             <span className="inline-flex shrink-0 items-center gap-1 font-mono-tabular text-[10px] font-semibold text-accent">
-              <Sparkles size={11} /> AI 수정
+              <Sparkles size={11} /> <span className="hidden sm:inline">AI 수정</span>
             </span>
             <input
               type="text"
@@ -878,18 +880,19 @@ export default function AcademyToolsPage() {
               disabled={generating}
               placeholder={
                 activeApp.isPreset
-                  ? "이 기능을 내 학원에 맞게 바로 수정해보세요 (원본 예시는 유지되고 내 커스텀 기능으로 저장됩니다)"
-                  : "추가하거나 바꾸고 싶은 기능을 말해보세요 (예: 자리 배치 결과 이미지 저장 버튼 추가해줘)"
+                  ? "AI로 기능 수정 (예: 남녀 구분 추가)"
+                  : "바꾸고 싶은 기능을 말해보세요…"
               }
-              className="min-w-0 flex-1 border-b border-[#CCCCCC] bg-transparent py-1 text-xs text-black placeholder:text-[#999999] focus:border-black focus:outline-none disabled:opacity-40"
+              className="min-w-0 flex-1 border-b border-[#CCCCCC] bg-transparent py-1.5 text-[16px] text-black placeholder:text-[#999999] focus:border-black focus:outline-none disabled:opacity-40 sm:py-1 sm:text-xs"
             />
             <button
               type="submit"
               disabled={generating || !editPrompt.trim()}
-              className="inline-flex shrink-0 items-center gap-1.5 bg-black px-3.5 py-1.5 font-mono-tabular text-[10px] font-semibold text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-30"
+              className="inline-flex min-h-[38px] shrink-0 items-center gap-1 bg-black px-3 py-1.5 font-mono-tabular text-[11px] font-semibold text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-30 sm:min-h-0 sm:gap-1.5 sm:px-3.5 sm:text-[10px]"
             >
               {generating ? <Loader2 size={11} className="animate-spin" /> : <ArrowUp size={11} />}
-              수정 적용 (5P)
+              <span className="sm:hidden">적용</span>
+              <span className="hidden sm:inline">수정 적용 (5P)</span>
             </button>
           </form>
         </div>,

@@ -1,8 +1,15 @@
-import type { Metadata } from "next";
+import type { Metadata, Viewport } from "next";
 import { AuthProvider } from "@/core/auth/AuthProvider";
 import { buildAccentBootstrapScript } from "@/core/theme/accent-presets";
 import "katex/dist/katex.min.css";
 import "./globals.css";
+
+export const viewport: Viewport = {
+  width: "device-width",
+  initialScale: 1,
+  viewportFit: "cover",
+  themeColor: "#ffffff",
+};
 
 export const metadata: Metadata = {
   title: "unidesk — AI Academy Desk",

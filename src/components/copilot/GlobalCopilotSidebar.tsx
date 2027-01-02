@@ -76,8 +76,17 @@ export function GlobalCopilotSidebar() {
   const [parsingFile, setParsingFile] = useState(false);
   const [fileError, setFileError] = useState("");
   const [dragOver, setDragOver] = useState(false);
+  const [isMobile, setIsMobile] = useState(false);
   const endRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const sync = () => setIsMobile(mq.matches);
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -125,10 +134,10 @@ export function GlobalCopilotSidebar() {
     <AnimatePresence>
       {copilotOpen && (
         <motion.aside
-          initial={{ width: 0, opacity: 0 }}
-          animate={{ width: 356, opacity: 1 }}
-          exit={{ width: 0, opacity: 0 }}
-          transition={{ duration: 0.4, ease: COPILOT_EASE }}
+          initial={isMobile ? { x: "100%", opacity: 0 } : { width: 0, opacity: 0 }}
+          animate={isMobile ? { x: 0, opacity: 1 } : { width: 356, opacity: 1 }}
+          exit={isMobile ? { x: "100%", opacity: 0 } : { width: 0, opacity: 0 }}
+          transition={{ duration: 0.32, ease: COPILOT_EASE }}
           onDragOver={e => {
             e.preventDefault();
             setDragOver(true);
@@ -144,9 +153,11 @@ export function GlobalCopilotSidebar() {
               void attachSingleFile(dropped);
             }
           }}
-          className={`no-print mathi-glass relative flex h-full shrink-0 flex-col overflow-hidden border-l transition-colors ${
-            dragOver ? "border-accent bg-[#FAFAFA]" : "border-[#E8E8E8]"
-          }`}
+          className={`no-print mathi-glass flex shrink-0 flex-col overflow-hidden border-l transition-colors ${
+            isMobile
+              ? "fixed inset-0 z-50 h-[100dvh] w-full bg-white"
+              : "relative h-full"
+          } ${dragOver ? "border-accent bg-[#FAFAFA]" : "border-[#E8E8E8]"}`}
         >
           {dragOver && (
             <div className="pointer-events-none absolute inset-2 z-30 flex flex-col items-center justify-center gap-1.5 border-2 border-dashed border-accent bg-white/90 text-center">
@@ -180,7 +191,8 @@ export function GlobalCopilotSidebar() {
             <div className="flex shrink-0 items-center gap-1.5">
               <Link
                 href="/chat"
-                className="inline-flex items-center gap-1 border border-[#E8E8E8] bg-white px-2 py-1 font-mono-tabular text-[10px] text-[#555555] transition-colors hover:border-black hover:text-black"
+                onClick={() => isMobile && setCopilotOpen(false)}
+                className="inline-flex min-h-[34px] items-center gap-1 border border-[#E8E8E8] bg-white px-2.5 py-1 font-mono-tabular text-[10px] text-[#555555] transition-colors hover:border-black hover:text-black md:min-h-0 md:px-2"
                 title="전용 Chat 화면에서 전체 기록 보기"
               >
                 CHAT <ArrowUpRight size={10} />
@@ -188,10 +200,10 @@ export function GlobalCopilotSidebar() {
               <button
                 type="button"
                 onClick={() => setCopilotOpen(false)}
-                className="p-1 text-[#757575] transition-colors hover:text-black"
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center p-1 text-[#757575] transition-colors hover:text-black md:min-h-0 md:min-w-0"
                 aria-label="코파일럿 닫기"
               >
-                <X size={15} />
+                <X size={16} />
               </button>
             </div>
           </div>
@@ -309,7 +321,10 @@ export function GlobalCopilotSidebar() {
           </div>
 
           {/* Underline-Style Minimal Composer */}
-          <form onSubmit={handleSubmit} className="border-t border-[#E8E8E8] bg-white p-3.5">
+          <form
+            onSubmit={handleSubmit}
+            className="border-t border-[#E8E8E8] bg-white p-3.5 pb-[calc(0.875rem+env(safe-area-inset-bottom))] md:pb-3.5"
+          >
             {fileError && (
               <div className="mb-2 border-l-2 border-[#B91C1C] bg-[#FEF2F2] px-2.5 py-1.5 text-[11px] text-[#991B1B]">
                 {fileError}
@@ -351,10 +366,10 @@ export function GlobalCopilotSidebar() {
                 type="button"
                 disabled={parsingFile || copilotBusy}
                 onClick={() => fileRef.current?.click()}
-                className="p-1 text-[#757575] transition-colors hover:text-accent disabled:opacity-40"
+                className="inline-flex min-h-[36px] min-w-[36px] items-center justify-center p-1 text-[#757575] transition-colors hover:text-accent disabled:opacity-40 md:min-h-0 md:min-w-0"
                 title="엑셀·한글(HWPX)·워드(DOCX)·PDF·이미지(HEIC)·텍스트 첨부"
               >
-                <Paperclip size={15} />
+                <Paperclip size={16} />
               </button>
               <textarea
                 rows={1}
@@ -367,12 +382,12 @@ export function GlobalCopilotSidebar() {
                   }
                 }}
                 placeholder="지시 또는 파일 첨부 (엑셀·HWPX·DOCX·PDF·이미지)…"
-                className="max-h-24 flex-1 resize-none bg-transparent py-1 text-xs text-black placeholder:text-[#A9A9A9] focus:outline-none"
+                className="max-h-24 flex-1 resize-none bg-transparent py-1.5 text-[16px] text-black placeholder:text-[#A9A9A9] focus:outline-none md:py-1 md:text-xs"
               />
               <button
                 type="submit"
                 disabled={copilotBusy || parsingFile || (!input.trim() && !attachment)}
-                className="bg-black px-3 py-1.5 font-mono-tabular text-[10px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-30"
+                className="min-h-[36px] bg-black px-3.5 py-1.5 font-mono-tabular text-[11px] font-medium text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg disabled:opacity-30 md:min-h-0 md:px-3 md:text-[10px]"
               >
                 RUN
               </button>

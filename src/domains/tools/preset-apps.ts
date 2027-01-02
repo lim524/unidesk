@@ -4,10 +4,10 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
 <html lang="ko">
 <head>
 <meta charset="UTF-8" />
-<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0, viewport-fit=cover" />
 <title>스마트 자리 배치 스튜디오</title>
 <style>
-  * { box-sizing: border-box; margin: 0; padding: 0; }
+  * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
   html, body {
     height: 100%;
     font-family: -apple-system, BlinkMacSystemFont, "Pretendard", "Apple SD Gothic Neo", "Malgun Gothic", sans-serif;
@@ -16,15 +16,19 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
     font-size: 12px;
     line-height: 1.45;
   }
+  button, input, select, label { touch-action: manipulation; }
   .mono {
     font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
     font-variant-numeric: tabular-nums;
   }
+  .mobile-tabs { display: none; }
+  .mobile-only { display: none; }
   .app {
     display: grid;
     grid-template-columns: 236px minmax(0, 1fr) 264px;
     height: 100vh;
-    width: 100vw;
+    height: 100dvh;
+    width: 100%;
     overflow: hidden;
     background: #ffffff;
   }
@@ -32,10 +36,6 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
   .app.focus-mode { grid-template-columns: 1fr; }
   .app.focus-mode .left-rail,
   .app.focus-mode .right-rail { display: none; }
-  @media (max-width: 980px) {
-    .app, .app.left-collapsed { grid-template-columns: 1fr; height: auto; min-height: 100vh; overflow: visible; }
-    .left-rail, .right-rail { border-right: none; border-left: none; border-bottom: 1px solid #e8e8e8; max-height: none; }
-  }
 
   /* Left Roster Rail */
   .left-rail {
@@ -544,17 +544,282 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
   }
   .del-btn:hover { color: #dc2626; }
 
+  .empty-pick-bar {
+    width: 100%;
+    margin-bottom: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    border: 1px solid #e8e8e8;
+    background: #fafafa;
+    padding: 9px 12px;
+    font-size: 12px;
+    color: #555555;
+  }
+
+  /* ==================== MOBILE TOUCH ERGONOMICS (<= 980px) ==================== */
+  @media (max-width: 980px) {
+    body { font-size: 13px; }
+    .mobile-only { display: inline-flex; }
+    .mobile-tabs {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      position: sticky;
+      top: 0;
+      z-index: 30;
+      background: #ffffff;
+      border-bottom: 1px solid #e8e8e8;
+      width: 100%;
+    }
+    .mobile-tab-btn {
+      min-height: 44px;
+      border: none;
+      border-bottom: 2px solid transparent;
+      background: #ffffff;
+      color: #666666;
+      font-family: inherit;
+      font-size: 12.5px;
+      font-weight: 600;
+      cursor: pointer;
+      display: flex;
+      align-items: center;
+      justify-content: center;
+      gap: 5px;
+      padding: 8px 6px;
+    }
+    .mobile-tab-btn.active {
+      color: #111111;
+      border-bottom-color: #111111;
+      background: #fafafa;
+    }
+    .mobile-tab-badge {
+      font-size: 10.5px;
+      font-weight: 700;
+      padding: 1px 5px;
+      background: #111111;
+      color: #ffffff;
+    }
+    .mobile-tab-btn:not(.active) .mobile-tab-badge {
+      background: #efefef;
+      color: #555555;
+    }
+
+    .app,
+    .app.left-collapsed,
+    .app.focus-mode {
+      display: flex;
+      flex-direction: column;
+      height: 100dvh;
+      width: 100%;
+      overflow: hidden;
+    }
+    .left-rail,
+    .center-stage,
+    .right-rail {
+      display: none !important;
+      flex: 1;
+      min-height: 0;
+      width: 100%;
+      border: none;
+      overflow-y: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .app.mob-tab-seats .center-stage { display: flex !important; }
+    .app.mob-tab-roster .left-rail { display: flex !important; }
+    .app.mob-tab-rules .right-rail { display: flex !important; }
+
+    /* Always show full roster content in mobile roster tab */
+    .left-collapsed .rail-body,
+    .left-collapsed .rail-foot,
+    .left-collapsed .rail-title-text { display: flex; }
+    .left-rail .icon-btn { display: none; }
+    .rail-head { padding: 12px 14px; }
+    .rail-title { font-size: 13px; }
+    .rail-body { padding: 10px 12px; gap: 8px; }
+    .class-row { min-height: 48px; padding: 10px 12px; }
+    .class-left { gap: 10px; }
+    .class-name { font-size: 13.5px; }
+    .class-right { font-size: 12px; gap: 6px; }
+    .class-left input,
+    .stu-check input { width: 20px; height: 20px; flex-shrink: 0; }
+    .expand-btn {
+      min-width: 38px;
+      min-height: 38px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 13px;
+      border: 1px solid #ececec;
+      background: #fafafa;
+    }
+    .student-sublist {
+      padding: 8px 10px;
+      gap: 6px;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+    .stu-check {
+      min-height: 40px;
+      padding: 6px 8px;
+      border: 1px solid #ececec;
+      background: #ffffff;
+      font-size: 13px;
+      gap: 8px;
+    }
+    .rail-foot {
+      padding: 10px 14px;
+      padding-bottom: calc(10px + env(safe-area-inset-bottom));
+      font-size: 12.5px;
+      gap: 8px;
+    }
+
+    /* Center Stage Touch Layout */
+    .center-stage {
+      padding: 12px 12px calc(14px + env(safe-area-inset-bottom));
+      gap: 10px;
+    }
+    .stage-header {
+      flex-direction: column;
+      align-items: stretch;
+      gap: 8px;
+      padding-bottom: 10px;
+    }
+    .stage-title { font-size: 15px; }
+    .stage-sub { font-size: 11.5px; }
+    .grade-pill { font-size: 11px; padding: 3px 8px; }
+    #focusBtn { display: none; }
+    .stage-actions {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 6px;
+      width: 100%;
+    }
+    .stage-actions .btn-primary {
+      grid-column: 1 / -1;
+      order: -1;
+    }
+    .btn {
+      min-height: 40px;
+      padding: 8px 12px;
+      font-size: 12.5px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+    }
+    .btn-sm {
+      min-height: 36px;
+      padding: 6px 10px;
+      font-size: 12px;
+    }
+    .edit-layout-bar {
+      padding: 10px 12px;
+      font-size: 12px;
+      gap: 10px;
+    }
+    .edit-layout-bar input[type="number"] {
+      width: 58px;
+      min-height: 36px;
+      font-size: 16px;
+      padding: 4px 8px;
+    }
+    .canvas-frame {
+      padding: 10px;
+      align-items: stretch;
+      justify-content: flex-start;
+      overflow: auto;
+      -webkit-overflow-scrolling: touch;
+    }
+    .seat-grid {
+      gap: 5px;
+      width: max(100%, calc(var(--vis-cols, 6) * 54px));
+      flex: none;
+    }
+    .seat-slot {
+      min-height: 62px;
+      padding: 16px 4px 6px;
+    }
+    .seat-slot.active-seat:active {
+      transform: scale(0.96);
+    }
+    .seat-lock {
+      top: 1px;
+      right: 1px;
+      width: 26px;
+      height: 26px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 11px;
+      padding: 0;
+    }
+    .seat-grade { font-size: 10px; }
+    .seat-name { font-size: 12.5px; line-height: 1.2; }
+    .toast { font-size: 12px; padding: 10px 12px; }
+    .toast-close { min-width: 32px; min-height: 32px; font-size: 16px; }
+
+    /* Right Rules & History Touch Layout */
+    .right-rail {
+      padding: 12px 12px calc(16px + env(safe-area-inset-bottom));
+      gap: 12px;
+    }
+    .panel-box { padding: 14px; gap: 14px; }
+    .panel-title { font-size: 13px; }
+    .toggle-row { min-height: 40px; }
+    .toggle-label { font-size: 13px; }
+    .switch { width: 44px; height: 24px; }
+    .switch::after { top: 2px; left: 2px; width: 18px; height: 18px; }
+    .switch.on::after { transform: translateX(20px); }
+    .sub-row { font-size: 12.5px; }
+    .seg-btn { min-height: 36px; padding: 6px 12px; font-size: 12px; }
+    .filter-chip { min-height: 36px; padding: 6px 11px; font-size: 12px; }
+    .sep-row { flex-wrap: wrap; gap: 6px; }
+    .sep-row select {
+      min-height: 40px;
+      font-size: 16px;
+      padding: 6px 8px;
+      flex: 1 1 40%;
+    }
+    .sep-item, .history-item {
+      min-height: 44px;
+      padding: 8px 10px;
+      font-size: 12.5px;
+    }
+    .del-btn {
+      min-width: 34px;
+      min-height: 34px;
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      font-size: 15px;
+    }
+  }
+
   @media print {
-    .no-print, .left-rail, .right-rail, .toast, .edit-layout-bar { display: none !important; }
-    .app, .app.left-collapsed { display: block !important; }
-    .center-stage { padding: 4px; }
-    .canvas-frame { border: none; padding: 8px 0; }
+    .no-print, .mobile-tabs, .left-rail, .right-rail, .toast, .edit-layout-bar, .empty-pick-bar { display: none !important; }
+    .app, .app.left-collapsed { display: block !important; height: auto !important; overflow: visible !important; }
+    .center-stage { display: block !important; padding: 4px; overflow: visible !important; }
+    .canvas-frame { border: none; padding: 8px 0; overflow: visible !important; }
+    .seat-grid { width: 100% !important; }
     .seat-slot.active-seat { border-color: #555; }
   }
 </style>
 </head>
 <body>
-  <div id="appRoot" class="app">
+  <div id="appRoot" class="app mob-tab-seats">
+    <!-- MOBILE SECTION TABS (hidden on desktop > 980px) -->
+    <div class="mobile-tabs no-print" role="tablist" aria-label="자리배치 섹션">
+      <button id="mobTabSeats" type="button" class="mobile-tab-btn active" role="tab" aria-selected="true">
+        <span>좌석 배치</span>
+      </button>
+      <button id="mobTabRoster" type="button" class="mobile-tab-btn" role="tab" aria-selected="false">
+        <span>반 · 학생</span>
+        <span id="mobRosterBadge" class="mobile-tab-badge mono">0</span>
+      </button>
+      <button id="mobTabRules" type="button" class="mobile-tab-btn" role="tab" aria-selected="false">
+        <span>조건 · 기록</span>
+      </button>
+    </div>
+
     <!-- LEFT: MULTI-CLASS & STUDENT ROSTER -->
     <aside class="left-rail no-print">
       <div class="rail-head">
@@ -570,6 +835,7 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
         <div style="display:flex;gap:4px;">
           <button id="selectAllBtn" type="button" class="btn btn-sm">전체</button>
           <button id="clearSelBtn" type="button" class="btn btn-sm">해제</button>
+          <button id="mobGoSeatsBtn" type="button" class="btn btn-sm btn-primary mobile-only">좌석 보기</button>
         </div>
       </div>
     </aside>
@@ -610,6 +876,10 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
       </div>
 
       <div class="canvas-frame">
+        <div id="emptyPickBar" class="empty-pick-bar no-print" style="display:none;">
+          <span>배치할 반 또는 학생을 먼저 선택해 주세요.</span>
+          <button id="emptyPickBtn" type="button" class="btn btn-sm btn-primary mobile-only">반 · 학생 선택</button>
+        </div>
         <div id="seatGrid" class="seat-grid"></div>
         <div id="unassignedBox" class="unassigned-alert" style="display:none;"></div>
       </div>
@@ -779,13 +1049,21 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
     activeHistoryId: saved.activeHistoryId || null,
     editLayoutMode: false,
     leftCollapsed: false,
-    focusMode: false
+    focusMode: false,
+    mobileTab: "seats"
   };
 
   let swapSeatKey = null;
 
   const els = {
     appRoot: document.getElementById("appRoot"),
+    mobTabSeats: document.getElementById("mobTabSeats"),
+    mobTabRoster: document.getElementById("mobTabRoster"),
+    mobTabRules: document.getElementById("mobTabRules"),
+    mobRosterBadge: document.getElementById("mobRosterBadge"),
+    mobGoSeatsBtn: document.getElementById("mobGoSeatsBtn"),
+    emptyPickBar: document.getElementById("emptyPickBar"),
+    emptyPickBtn: document.getElementById("emptyPickBtn"),
     collapseLeftBtn: document.getElementById("collapseLeftBtn"),
     classList: document.getElementById("classList"),
     selectedCountLabel: document.getElementById("selectedCountLabel"),
@@ -1102,6 +1380,7 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
     });
 
     els.selectedCountLabel.textContent = String(state.selectedStudentIds.length);
+    if (els.mobRosterBadge) els.mobRosterBadge.textContent = String(state.selectedStudentIds.length);
   }
 
   function renderHeaderSummary(students) {
@@ -1230,6 +1509,7 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
         state.assignments = { ...(snap.assignments || {}) };
         state.lockedSeats = { ...(snap.lockedSeats || {}) };
         state.activeHistoryId = snap.id;
+        state.mobileTab = "seats";
         persist();
         render();
         showToast(snap.label + " 자리 배치를 불러왔습니다.", false);
@@ -1289,10 +1569,14 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
     const visibleCols = Math.max(1, endCol - startCol + 1);
     const visibleRows = Math.max(1, endRow - startRow + 1);
 
+    els.seatGrid.style.setProperty("--vis-cols", String(visibleCols));
     els.seatGrid.style.gridTemplateColumns = "repeat(" + visibleCols + ", minmax(0, 1fr))";
     els.seatGrid.style.gridTemplateRows = "repeat(" + visibleRows + ", minmax(52px, 1fr))";
     els.seatGrid.className = "seat-grid" + (state.editLayoutMode ? " editing" : "");
     els.seatGrid.innerHTML = "";
+    if (els.emptyPickBar) {
+      els.emptyPickBar.style.display = students.length === 0 && !state.editLayoutMode ? "flex" : "none";
+    }
 
     const assignedIds = new Set();
 
@@ -1416,13 +1700,31 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
     }
   }
 
+  function setMobileTab(tab) {
+    state.mobileTab = tab;
+    render();
+  }
+
   function render() {
     const students = getSelectedStudents();
-    const rootClasses = ["app"];
+    const rootClasses = ["app", "mob-tab-" + state.mobileTab];
     if (state.leftCollapsed) rootClasses.push("left-collapsed");
     if (state.focusMode) rootClasses.push("focus-mode");
     els.appRoot.className = rootClasses.join(" ");
     els.collapseLeftBtn.textContent = state.leftCollapsed ? ">" : "<";
+
+    if (els.mobTabSeats) {
+      els.mobTabSeats.className = "mobile-tab-btn" + (state.mobileTab === "seats" ? " active" : "");
+      els.mobTabSeats.setAttribute("aria-selected", String(state.mobileTab === "seats"));
+    }
+    if (els.mobTabRoster) {
+      els.mobTabRoster.className = "mobile-tab-btn" + (state.mobileTab === "roster" ? " active" : "");
+      els.mobTabRoster.setAttribute("aria-selected", String(state.mobileTab === "roster"));
+    }
+    if (els.mobTabRules) {
+      els.mobTabRules.className = "mobile-tab-btn" + (state.mobileTab === "rules" ? " active" : "");
+      els.mobTabRules.setAttribute("aria-selected", String(state.mobileTab === "rules"));
+    }
 
     renderRoster();
     renderHeaderSummary(students);
@@ -1431,6 +1733,11 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
   }
 
   // Event bindings
+  if (els.mobTabSeats) els.mobTabSeats.onclick = () => setMobileTab("seats");
+  if (els.mobTabRoster) els.mobTabRoster.onclick = () => setMobileTab("roster");
+  if (els.mobTabRules) els.mobTabRules.onclick = () => setMobileTab("rules");
+  if (els.mobGoSeatsBtn) els.mobGoSeatsBtn.onclick = () => setMobileTab("seats");
+  if (els.emptyPickBtn) els.emptyPickBtn.onclick = () => setMobileTab("roster");
   els.collapseLeftBtn.onclick = () => { state.leftCollapsed = !state.leftCollapsed; render(); };
   els.focusBtn.onclick = () => { state.focusMode = !state.focusMode; render(); };
   els.editLayoutBtn.onclick = () => { state.editLayoutMode = !state.editLayoutMode; swapSeatKey = null; render(); };

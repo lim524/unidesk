@@ -88,6 +88,7 @@ export default function DedicatedChatPage() {
   } = useUnidesk();
 
   const [sidebarOpen, setSidebarOpen] = useState(true);
+  const [isMobile, setIsMobile] = useState(false);
   const [searchQuery, setSearchQuery] = useState("");
   const [editingThreadId, setEditingThreadId] = useState<string | null>(null);
   const [editingTitle, setEditingTitle] = useState("");
@@ -133,6 +134,17 @@ export default function DedicatedChatPage() {
     () => activeThreadMessages.some(m => m.role === "user"),
     [activeThreadMessages]
   );
+
+  useEffect(() => {
+    const mq = window.matchMedia("(max-width: 767px)");
+    const sync = () => {
+      setIsMobile(mq.matches);
+      if (mq.matches) setSidebarOpen(false);
+    };
+    sync();
+    mq.addEventListener("change", sync);
+    return () => mq.removeEventListener("change", sync);
+  }, []);
 
   useEffect(() => {
     endRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -214,7 +226,7 @@ export default function DedicatedChatPage() {
           void attachSingleFile(dropped);
         }
       }}
-      className="relative flex h-[calc(100vh-44px)] w-full overflow-hidden bg-white"
+      className="relative flex h-full w-full overflow-hidden bg-white"
     >
       {/* Full-Canvas Drag Overlay */}
       {dragOver && (
@@ -229,13 +241,26 @@ export default function DedicatedChatPage() {
 
       {/* ==================== LEFT SIDEBAR: CHATGPT-STYLE DATE-GROUPED THREADS ==================== */}
       <AnimatePresence initial={false}>
+        {sidebarOpen && isMobile && (
+          <motion.div
+            key="chat-mobile-backdrop"
+            initial={{ opacity: 0 }}
+            animate={{ opacity: 1 }}
+            exit={{ opacity: 0 }}
+            onClick={() => setSidebarOpen(false)}
+            className="fixed inset-0 z-30 bg-black/30 md:hidden"
+          />
+        )}
         {sidebarOpen && (
           <motion.aside
-            initial={{ width: 0, opacity: 0 }}
-            animate={{ width: 280, opacity: 1 }}
-            exit={{ width: 0, opacity: 0 }}
-            transition={{ duration: 0.32, ease: COPILOT_EASE }}
-            className="flex h-full shrink-0 flex-col overflow-hidden border-r border-[#E8E8E8] bg-[#FAFAFA]"
+            key="chat-sidebar"
+            initial={isMobile ? { x: "-100%", opacity: 0 } : { width: 0, opacity: 0 }}
+            animate={isMobile ? { x: 0, opacity: 1 } : { width: 280, opacity: 1 }}
+            exit={isMobile ? { x: "-100%", opacity: 0 } : { width: 0, opacity: 0 }}
+            transition={{ duration: 0.28, ease: COPILOT_EASE }}
+            className={`flex shrink-0 flex-col overflow-hidden border-r border-[#E8E8E8] bg-[#FAFAFA] ${
+              isMobile ? "fixed inset-y-0 left-0 z-40 h-[100dvh] w-[84vw] max-w-[300px]" : "h-full"
+            }`}
           >
             {/* Top: New Chat CTA + Search */}
             <div className="space-y-3 border-b border-[#E8E8E8] p-4">
@@ -259,9 +284,10 @@ export default function DedicatedChatPage() {
                 onClick={() => {
                   createNewChatThread();
                   setEditingThreadId(null);
+                  if (isMobile) setSidebarOpen(false);
                   textareaRef.current?.focus();
                 }}
-                className="flex w-full items-center justify-center gap-2 bg-black py-2.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg"
+                className="flex min-h-[40px] w-full items-center justify-center gap-2 bg-black py-2.5 text-xs font-semibold text-white transition-colors hover:bg-accent-hover hover:text-accent-hover-fg md:min-h-0"
               >
                 <Plus size={14} /> 새 대화 시작
               </button>
@@ -344,8 +370,11 @@ export default function DedicatedChatPage() {
                             ) : (
                               <button
                                 type="button"
-                                onClick={() => void selectChatThread(thread.id)}
-                                className="min-w-0 flex-1 text-left"
+                                onClick={() => {
+                                  void selectChatThread(thread.id);
+                                  if (isMobile) setSidebarOpen(false);
+                                }}
+                                className="min-w-0 flex-1 py-1 text-left md:py-0"
                               >
                                 <div className="flex items-center gap-1.5">
                                   {thread.pinned && (
@@ -370,7 +399,7 @@ export default function DedicatedChatPage() {
                             )}
 
                             {!isEditing && (
-                              <div className="flex shrink-0 items-center gap-0.5 opacity-0 transition-opacity group-hover:opacity-100">
+                              <div className="flex shrink-0 items-center gap-0.5 opacity-100 transition-opacity md:opacity-0 md:group-hover:opacity-100">
                                 <button
                                   type="button"
                                   onClick={e => {

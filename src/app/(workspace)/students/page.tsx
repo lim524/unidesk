@@ -535,11 +535,11 @@ export default function UnifiedStudentsPage() {
                     {enabledBuiltIn.map(b => {
                       if (b.id === "attendance") {
                         return (
-                          <td key={b.id} className="px-3 py-3.5 text-center">
+                          <td key={b.id} className="px-2.5 py-3 text-center sm:px-3 sm:py-3.5">
                             <button
                               type="button"
                               onClick={() => cycleAttendance(stu.id, att)}
-                              className={`min-w-[46px] border px-2 py-0.5 text-[11px] font-medium transition-colors ${
+                              className={`min-h-[34px] min-w-[54px] border px-2 py-1 text-[11px] font-medium transition-colors sm:min-h-0 sm:min-w-[46px] sm:py-0.5 ${
                                 att === "출석"
                                   ? "border-black bg-black text-white"
                                   : att === "지각" || att === "결석"
@@ -557,11 +557,11 @@ export default function UnifiedStudentsPage() {
 
                       if (b.id === "homework") {
                         return (
-                          <td key={b.id} className="px-3 py-3.5 text-center">
+                          <td key={b.id} className="px-2.5 py-3 text-center sm:px-3 sm:py-3.5">
                             <button
                               type="button"
                               onClick={() => cycleHomework(stu.id, hw)}
-                              className={`w-8 border py-0.5 font-mono-tabular text-[11px] font-semibold transition-colors ${
+                              className={`min-h-[34px] min-w-[38px] border py-1 font-mono-tabular text-[11px] font-semibold transition-colors sm:min-h-0 sm:w-8 sm:min-w-0 sm:py-0.5 ${
                                 hw === "O"
                                   ? "border-black bg-black text-white"
                                   : hw === "△" || hw === "X"
