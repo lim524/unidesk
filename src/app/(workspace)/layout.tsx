@@ -1,10 +1,10 @@
 "use client";
 
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { motion } from "framer-motion";
-import { ArrowLeft, Sparkles } from "lucide-react";
+import { ArrowLeft } from "lucide-react";
 import { UnideskLogo } from "@/components/brand/UnideskLogo";
 import { UserProfileMenu } from "@/components/auth/UserProfileMenu";
 import { LiveKstClock, RollLink } from "@/components/motion/MathiPrimitives";
@@ -12,7 +12,6 @@ import { WorkspaceAuthGate, useAuth } from "@/core/auth/AuthProvider";
 import { UnideskStoreProvider, useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { useIsMobile } from "@/core/hooks/useIsMobile";
 import { GlobalCopilotSidebar } from "@/components/copilot/GlobalCopilotSidebar";
-import { MobileBottomNav } from "@/components/mobile/MobileBottomNav";
 import { MobileAiNativeApp } from "@/components/mobile/MobileAiNativeApp";
 
 const NAV_ITEMS = [
@@ -30,7 +29,6 @@ const NAV_ITEMS = [
 function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const isMobile = useIsMobile();
-  const [classicMobileMode, setClassicMobileMode] = useState(false);
   const { workspace, serverPoints } = useAuth();
   const { state, cloudSync, copilotOpen, setCopilotOpen, setUiContext } = useUnidesk();
 
@@ -52,14 +50,12 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
   const pointsBalance = serverPoints?.balance ?? state.settings.aiPointsBalance;
 
   // Smartphone Default: Dedicated ChatGPT / Gemini-style AI & Visual-only App
-  if (isMobile && !classicMobileMode && !isMobileUtilityRoute) {
-    return (
-      <MobileAiNativeApp onSwitchToClassicMode={() => setClassicMobileMode(true)} />
-    );
+  if (isMobile && !isMobileUtilityRoute) {
+    return <MobileAiNativeApp />;
   }
 
   // Smartphone Utility Page (/tools, /settings, /admin) with sleek back-to-AI bar
-  if (isMobile && !classicMobileMode && isMobileUtilityRoute) {
+  if (isMobile && isMobileUtilityRoute) {
     return (
       <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-white text-black print:block print:h-auto print:overflow-visible">
         <header className="no-print z-40 flex h-13 shrink-0 items-center justify-between gap-2 border-b border-[#EFEFEF] bg-white/95 px-3 backdrop-blur-md">
@@ -167,16 +163,6 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
               </button>
             )}
 
-            {classicMobileMode && (
-              <button
-                type="button"
-                onClick={() => setClassicMobileMode(false)}
-                className="inline-flex min-h-[32px] items-center gap-1 rounded-full bg-black px-2.5 font-mono-tabular text-[10.5px] font-semibold text-white md:hidden"
-              >
-                <Sparkles size={11} /> AI 화면
-              </button>
-            )}
-
             <UserProfileMenu localFallbackName={state.settings.directorName} />
 
             {!isFullChatPage && (
@@ -220,15 +206,6 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
 
         {!isFullChatPage && <GlobalCopilotSidebar />}
       </div>
-
-      {/* Dedicated Smartphone Bottom Tab Navigation (hidden on md+) */}
-      <MobileBottomNav
-        openMemos={openMemos}
-        draftKakao={draftKakao}
-        pointsBalance={pointsBalance}
-        academyName={workspace?.name || state.settings.academyName}
-        onOpenCopilot={() => setCopilotOpen(true)}
-      />
     </div>
   );
 }

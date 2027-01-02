@@ -15,7 +15,6 @@ import {
   Copy,
   FileText,
   Grid2x2,
-  LayoutGrid,
   Loader2,
   Menu,
   Paperclip,
@@ -51,13 +50,7 @@ dayjs.locale("ko");
 
 type MobileMode = "ai" | "visual";
 
-interface MobileAiNativeAppProps {
-  onSwitchToClassicMode: () => void;
-}
-
-export function MobileAiNativeApp({
-  onSwitchToClassicMode,
-}: MobileAiNativeAppProps) {
+export function MobileAiNativeApp() {
   const pathname = usePathname();
   const { serverPoints, workspace } = useAuth();
   const {
@@ -759,18 +752,6 @@ export function MobileAiNativeApp({
                   <Settings size={15} className="text-[#555555]" />
                   설정 · 포인트 충전
                 </Link>
-
-                <button
-                  type="button"
-                  onClick={() => {
-                    setDrawerOpen(false);
-                    onSwitchToClassicMode();
-                  }}
-                  className="flex min-h-[40px] w-full items-center gap-2.5 rounded-xl px-2.5 text-left text-xs font-medium text-[#666666] active:bg-[#EFEFEF]"
-                >
-                  <LayoutGrid size={15} className="text-[#757575]" />
-                  전체 페이지 모드로 보기
-                </button>
               </div>
             </motion.aside>
           </>

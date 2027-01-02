@@ -4,13 +4,21 @@ import { useEffect, useMemo, useRef, useState } from "react";
 import Link from "next/link";
 import dayjs from "dayjs";
 import "dayjs/locale/ko";
+import { toPng } from "html-to-image";
+import { AnimatePresence, motion } from "framer-motion";
 import {
   ArrowUpRight,
   Check,
+  Download,
   Grid2x2,
+  Loader2,
+  Maximize2,
   Pin,
   Sparkles,
   TrendingUp,
+  X,
+  ZoomIn,
+  ZoomOut,
 } from "lucide-react";
 import { useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { todayIso } from "@/core/data/seed-data";
@@ -38,7 +46,14 @@ export function MobileVisualHub({
     state.students[0]?.id || ""
   );
   const previewWrapRef = useRef<HTMLDivElement>(null);
+  const modalStageRef = useRef<HTMLDivElement>(null);
+  const modalReportRef = useRef<HTMLDivElement>(null);
   const [previewScale, setPreviewScale] = useState(0.48);
+  const [reportModalOpen, setReportModalOpen] = useState(false);
+  const [modalBaseScale, setModalBaseScale] = useState(0.52);
+  const [modalZoomed, setModalZoomed] = useState(false);
+  const [modalReportHeight, setModalReportHeight] = useState(980);
+  const [exportingPng, setExportingPng] = useState(false);
 
   const today = todayIso();
   const todayDow = dayjs().day() === 0 ? 7 : dayjs().day();
@@ -215,6 +230,60 @@ export function MobileVisualHub({
     ro.observe(el);
     return () => ro.disconnect();
   }, [subTab, reportTemplate]);
+
+  useEffect(() => {
+    if (!reportModalOpen || !modalStageRef.current || !reportTemplate) return;
+    const stageEl = modalStageRef.current;
+    const targetW = reportTemplate.dsl.canvas.widthPx || 680;
+    const calcScale = () => {
+      const usable = Math.max(280, stageEl.clientWidth - 24);
+      setModalBaseScale(Math.min(1, Math.max(0.42, usable / targetW)));
+    };
+    calcScale();
+    const roStage = new ResizeObserver(calcScale);
+    roStage.observe(stageEl);
+
+    let roReport: ResizeObserver | null = null;
+    if (modalReportRef.current) {
+      const syncH = () => {
+        if (modalReportRef.current) {
+          setModalReportHeight(modalReportRef.current.offsetHeight || 980);
+        }
+      };
+      syncH();
+      roReport = new ResizeObserver(syncH);
+      roReport.observe(modalReportRef.current);
+    }
+
+    return () => {
+      roStage.disconnect();
+      roReport?.disconnect();
+    };
+  }, [reportModalOpen, reportTemplate, previewStudent?.id, previewRecord?.id]);
+
+  async function handleExportModalPng() {
+    if (!modalReportRef.current || !reportTemplate || exportingPng) return;
+    setExportingPng(true);
+    try {
+      const dataUrl = await toPng(modalReportRef.current, {
+        pixelRatio: 2,
+        cacheBust: true,
+      });
+      const a = document.createElement("a");
+      a.href = dataUrl;
+      a.download = `${reportTemplate.name}_${previewStudent?.name || "unidesk"}.png`;
+      a.click();
+    } catch {
+      // ignore export errors silently
+    } finally {
+      setExportingPng(false);
+    }
+  }
+
+  const activeModalScale = modalZoomed ? Math.min(1.15, modalBaseScale * 1.42) : modalBaseScale;
+  const reportFeedbackText =
+    previewRecord?.memo ||
+    "오늘 수업에 집중하여 핵심 개념을 잘 소화했습니다. 다음 시간 오답 복습까지 마무리하면 더욱 탄탄해질 것입니다.";
 
   return (
     <div className="flex h-full flex-col overflow-y-auto px-4 pt-3 pb-[calc(1.5rem+env(safe-area-inset-bottom))]">
@@ -716,14 +785,28 @@ export function MobileVisualHub({
             {reportTemplate && (
               <div
                 ref={previewWrapRef}
-                className="mt-3 overflow-hidden rounded-2xl border border-[#EFEFEF] bg-[#F8F8F8] p-2.5"
+                role="button"
+                tabIndex={0}
+                onClick={() => {
+                  setModalZoomed(false);
+                  setReportModalOpen(true);
+                }}
+                onKeyDown={e => {
+                  if (e.key === "Enter" || e.key === " ") {
+                    e.preventDefault();
+                    setModalZoomed(false);
+                    setReportModalOpen(true);
+                  }
+                }}
+                className="relative mt-3 cursor-pointer overflow-hidden rounded-2xl border border-[#EFEFEF] bg-[#F8F8F8] p-2.5 transition-colors active:border-black"
               >
                 <div
                   style={{
                     width: (reportTemplate.dsl.canvas.widthPx || 680) * previewScale,
-                    maxHeight: 460,
+                    maxHeight: 420,
                     overflow: "hidden",
                     margin: "0 auto",
+                    pointerEvents: "none",
                   }}
                 >
                   <div
@@ -744,20 +827,164 @@ export function MobileVisualHub({
                       record={previewRecord}
                       studentHistory={previewHistory}
                       customValues={{}}
-                      aiFeedback={
-                        previewRecord?.memo ||
-                        "오늘 수업에 집중하여 핵심 개념을 잘 소화했습니다. 다음 시간 오답 복습까지 마무리하면 더욱 탄탄해질 것입니다."
-                      }
+                      aiFeedback={reportFeedbackText}
                       academyName={state.settings.academyName}
                       blockConfig={blockConfig}
                     />
                   </div>
+                </div>
+
+                {/* Bottom Tap-to-Expand Gradient Overlay */}
+                <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-end justify-center bg-gradient-to-t from-white via-white/90 to-transparent pt-12 pb-3">
+                  <span className="inline-flex items-center gap-1.5 rounded-full bg-black px-4 py-2 text-[11px] font-semibold text-white shadow-[0_6px_18px_rgba(0,0,0,0.18)]">
+                    <Maximize2 size={12} /> 탭하여 전체 리포트 자세히 보기
+                  </span>
                 </div>
               </div>
             )}
           </div>
         </div>
       )}
+
+      {/* ==================== FULLSCREEN REPORT DETAIL VIEWER MODAL ==================== */}
+      <AnimatePresence>
+        {reportModalOpen && reportTemplate && (
+          <motion.div
+            key="mobile-report-detail"
+            initial={{ opacity: 0, y: 24 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 24 }}
+            transition={{ duration: 0.22, ease: [0.19, 1, 0.22, 1] }}
+            className="fixed inset-0 z-50 flex h-[100dvh] w-full flex-col bg-[#F5F5F7]"
+          >
+            {/* Top Viewer Header */}
+            <div className="flex h-14 shrink-0 items-center justify-between gap-2 border-b border-[#E8E8E8] bg-white px-3.5">
+              <div className="min-w-0">
+                <div className="truncate text-sm font-bold text-black">
+                  {previewStudent?.name ? `${previewStudent.name} 리포트` : "일일 리포트 상세"}
+                </div>
+                <div className="truncate text-[10.5px] text-[#8C8C8C]">
+                  {reportTemplate.name}
+                </div>
+              </div>
+
+              <div className="flex shrink-0 items-center gap-1.5">
+                <button
+                  type="button"
+                  onClick={() => setModalZoomed(v => !v)}
+                  className={`inline-flex min-h-[36px] items-center gap-1 rounded-full border px-3 text-[11px] font-semibold transition-colors ${
+                    modalZoomed
+                      ? "border-black bg-black text-white"
+                      : "border-[#E0E0E0] bg-[#FAFAFA] text-black"
+                  }`}
+                >
+                  {modalZoomed ? <ZoomOut size={13} /> : <ZoomIn size={13} />}
+                  {modalZoomed ? "화면 맞춤" : "확대"}
+                </button>
+                <button
+                  type="button"
+                  onClick={() => setReportModalOpen(false)}
+                  className="inline-flex h-9 w-9 items-center justify-center rounded-full bg-[#F3F3F4] text-black active:bg-[#E5E5E7]"
+                  aria-label="리포트 상세 닫기"
+                >
+                  <X size={18} />
+                </button>
+              </div>
+            </div>
+
+            {/* Quick Student Switcher inside Full Viewer */}
+            {state.students.length > 1 && (
+              <div className="no-scrollbar flex shrink-0 items-center gap-1.5 overflow-x-auto border-b border-[#ECECEC] bg-white px-3.5 py-2">
+                {state.students.slice(0, 16).map(s => {
+                  const active = (previewStudent?.id || "") === s.id;
+                  return (
+                    <button
+                      key={s.id}
+                      type="button"
+                      onClick={() => setPreviewStudentId(s.id)}
+                      className={`min-h-[32px] shrink-0 rounded-full px-3 text-xs font-semibold transition-colors ${
+                        active ? "bg-black text-white" : "bg-[#F3F3F4] text-[#666666]"
+                      }`}
+                    >
+                      {s.name}
+                    </button>
+                  );
+                })}
+              </div>
+            )}
+
+            {/* Full-Height Scrollable & Zoomable Report Canvas */}
+            <div
+              ref={modalStageRef}
+              className="min-h-0 flex-1 overflow-auto p-3"
+              style={{ WebkitOverflowScrolling: "touch" }}
+            >
+              <div
+                style={{
+                  width: (reportTemplate.dsl.canvas.widthPx || 680) * activeModalScale,
+                  height: modalReportHeight * activeModalScale,
+                  margin: modalZoomed ? "0" : "0 auto",
+                }}
+              >
+                <div
+                  style={{
+                    transform: `scale(${activeModalScale})`,
+                    transformOrigin: "top left",
+                    width: reportTemplate.dsl.canvas.widthPx || 680,
+                  }}
+                >
+                  <UniversalTemplateRenderer
+                    ref={modalReportRef}
+                    template={reportTemplate}
+                    student={previewStudent}
+                    classNameLabel={
+                      previewStudent
+                        ? classMap.get(previewStudent.classId) || "정규반"
+                        : "고1 심화 A반"
+                    }
+                    record={previewRecord}
+                    studentHistory={previewHistory}
+                    customValues={{}}
+                    aiFeedback={reportFeedbackText}
+                    academyName={state.settings.academyName}
+                    blockConfig={blockConfig}
+                  />
+                </div>
+              </div>
+            </div>
+
+            {/* Bottom Action Bar */}
+            <div className="flex shrink-0 items-center gap-2 border-t border-[#E8E8E8] bg-white px-3.5 py-2.5 pb-[calc(0.625rem+env(safe-area-inset-bottom))]">
+              <button
+                type="button"
+                disabled={exportingPng}
+                onClick={() => void handleExportModalPng()}
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full border border-black bg-white text-xs font-semibold text-black active:bg-[#F5F5F5] disabled:opacity-40"
+              >
+                {exportingPng ? (
+                  <Loader2 size={14} className="animate-spin" />
+                ) : (
+                  <Download size={14} />
+                )}
+                이미지 저장
+              </button>
+              <button
+                type="button"
+                onClick={() => {
+                  setReportModalOpen(false);
+                  onAskAi(
+                    `${previewStudent?.name || "오늘"} 학생 리포트 코멘트 다듬고 카톡 초안 준비해줘`,
+                    true
+                  );
+                }}
+                className="inline-flex min-h-[44px] flex-1 items-center justify-center gap-1.5 rounded-full bg-black text-xs font-semibold text-white active:opacity-85"
+              >
+                <Sparkles size={14} /> AI 코멘트 · 카톡
+              </button>
+            </div>
+          </motion.div>
+        )}
+      </AnimatePresence>
     </div>
   );
 }
