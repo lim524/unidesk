@@ -10,6 +10,7 @@ import { LiveKstClock, RollLink } from "@/components/motion/MathiPrimitives";
 import { WorkspaceAuthGate, useAuth } from "@/core/auth/AuthProvider";
 import { UnideskStoreProvider, useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { GlobalCopilotSidebar } from "@/components/copilot/GlobalCopilotSidebar";
+import { MobileBottomNav } from "@/components/mobile/MobileBottomNav";
 
 const NAV_ITEMS = [
   { href: "/desk", no: "01", label: "Desk", kor: "오늘의 데스크" },
@@ -36,16 +37,27 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
   const draftKakao = state.kakaoJobs.filter(j => j.status === "draft" || j.status === "approved").length;
   const openMemos = (state.memos || []).filter(m => !m.done).length;
   const isFullChatPage = pathname === "/chat" || pathname.startsWith("/chat/");
+  const activeNav = NAV_ITEMS.find(
+    item => pathname === item.href || pathname.startsWith(`${item.href}/`)
+  );
+  const pointsBalance = serverPoints?.balance ?? state.settings.aiPointsBalance;
 
   return (
     <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-white text-black print:block print:h-auto print:w-auto print:overflow-visible">
-      {/* Ultra-Thin Fixed Mathi Top Bar (~44px desktop, clean 2-row touch nav on mobile) */}
+      {/* Ultra-Thin Fixed Mathi Top Bar (Desktop 44px single-row / Mobile compact 48px app header) */}
       <header className="no-print mathi-glass z-40 shrink-0 border-b border-[#E8E8E8]">
         <div className="flex h-12 items-center justify-between gap-2 px-3.5 sm:px-6 md:h-11 md:gap-3">
-          <div className="flex min-w-0 items-center gap-3 lg:gap-5">
-            <Link href="/" className="shrink-0 focus:outline-none">
+          <div className="flex min-w-0 items-center gap-2.5 lg:gap-5">
+            <Link href="/desk" className="shrink-0 focus:outline-none">
               <UnideskLogo size="sm" />
             </Link>
+            {/* Mobile Current Screen Label */}
+            {activeNav && (
+              <div className="flex min-w-0 items-center gap-1.5 md:hidden">
+                <span className="h-3 w-px shrink-0 bg-[#E0E0E0]" />
+                <span className="truncate text-xs font-semibold text-black">{activeNav.kor}</span>
+              </div>
+            )}
             <span className="hidden h-3 w-px shrink-0 bg-[#E8E8E8] lg:inline-block" />
             <nav className="no-scrollbar hidden min-w-0 items-center gap-3 overflow-x-auto sm:gap-4 md:flex lg:gap-5">
               {NAV_ITEMS.map(item => {
@@ -101,7 +113,7 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
                         : "bg-[#A9A9A9]"
                   }`}
                 />
-                {(serverPoints?.balance ?? state.settings.aiPointsBalance).toLocaleString()}P
+                {pointsBalance.toLocaleString()}P
               </span>
             </div>
 
@@ -122,52 +134,17 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
               <button
                 type="button"
                 onClick={() => setCopilotOpen(v => !v)}
-                className={`min-h-[34px] px-2.5 py-1 font-mono-tabular text-[11px] font-medium tracking-[0.04em] transition-colors md:min-h-0 ${
+                className={`hidden font-mono-tabular px-2.5 py-1 text-[11px] font-medium tracking-[0.04em] transition-colors md:inline-flex ${
                   copilotOpen
                     ? "bg-accent text-accent-fg"
                     : "border border-black bg-white text-black hover:bg-black hover:text-white"
                 }`}
               >
-                <span className="sm:hidden">AI {copilotOpen ? "−" : "+"}</span>
-                <span className="hidden sm:inline">AI COPILOT {copilotOpen ? "−" : "+"}</span>
+                AI COPILOT {copilotOpen ? "−" : "+"}
               </button>
             )}
           </div>
         </div>
-
-        {/* Mobile Touch-Friendly Horizontal Navigation Strip (hidden on md+) */}
-        <nav
-          aria-label="모바일 메뉴"
-          className="no-scrollbar flex items-center gap-1 overflow-x-auto border-t border-[#F0F0F0] bg-white/95 px-2.5 md:hidden"
-        >
-          {NAV_ITEMS.map(item => {
-            const active = pathname === item.href || pathname.startsWith(`${item.href}/`);
-            return (
-              <Link
-                key={item.href}
-                href={item.href}
-                className={`inline-flex min-h-[40px] shrink-0 items-center gap-1.5 whitespace-nowrap border-b-2 px-2.5 text-[12px] transition-colors ${
-                  active
-                    ? "border-black font-semibold text-black"
-                    : "border-transparent text-[#666666] active:text-black"
-                }`}
-              >
-                {active && <span className="inline-block h-1.5 w-1.5 shrink-0 bg-accent" />}
-                <span>{item.label}</span>
-                {item.href === "/studio" && draftKakao > 0 && (
-                  <span className="font-mono-tabular text-[10px] font-semibold text-accent">
-                    ({draftKakao})
-                  </span>
-                )}
-                {item.href === "/memo" && openMemos > 0 && (
-                  <span className="font-mono-tabular text-[10px] font-semibold text-accent">
-                    ({openMemos})
-                  </span>
-                )}
-              </Link>
-            );
-          })}
-        </nav>
       </header>
 
       {/* Main Workspace + Right Editorial AI Copilot Rail */}
@@ -185,7 +162,7 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
               initial={{ opacity: 0, y: 6 }}
               animate={{ opacity: 1, y: 0 }}
               transition={{ duration: 0.35, ease: [0.19, 1, 0.22, 1] }}
-              className="mx-auto max-w-[1220px] px-4 py-5 pb-[calc(1.5rem+env(safe-area-inset-bottom))] sm:px-8 sm:py-7 print:max-w-none print:p-0"
+              className="mx-auto max-w-[1220px] px-3.5 py-4 sm:px-8 sm:py-7 print:max-w-none print:p-0"
             >
               {children}
             </motion.div>
@@ -194,6 +171,15 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
 
         {!isFullChatPage && <GlobalCopilotSidebar />}
       </div>
+
+      {/* Dedicated Smartphone Bottom Tab Navigation (hidden on md+) */}
+      <MobileBottomNav
+        openMemos={openMemos}
+        draftKakao={draftKakao}
+        pointsBalance={pointsBalance}
+        academyName={workspace?.name || state.settings.academyName}
+        onOpenCopilot={() => setCopilotOpen(true)}
+      />
     </div>
   );
 }

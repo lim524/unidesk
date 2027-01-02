@@ -22,6 +22,8 @@ import {
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
 import { LearningBlocksModal } from "@/components/students/LearningBlocksModal";
 import { GradedWorkbookModal } from "@/components/students/GradedWorkbookModal";
+import { MobileStudentsView } from "@/components/mobile/MobileStudentsView";
+import { useIsMobile } from "@/core/hooks/useIsMobile";
 import type {
   AttendanceStatus,
   AttitudeStatus,
@@ -36,6 +38,12 @@ const ATTITUDE_CYCLE: AttitudeStatus[] = ["", "상", "중", "하"];
 const VOCAB_CYCLE: VocabStatus[] = ["", "통과", "재시", "미응시"];
 
 export default function UnifiedStudentsPage() {
+  const isMobile = useIsMobile();
+  if (isMobile) return <MobileStudentsView />;
+  return <DesktopStudentsPage />;
+}
+
+function DesktopStudentsPage() {
   const {
     state,
     hydrated,

@@ -9,10 +9,18 @@ import { useUnidesk } from "@/core/store/UnideskStoreProvider";
 import { todayIso } from "@/core/data/seed-data";
 import { isBlockEnabled, normalizeBlockConfig } from "@/core/blocks/academy-blocks";
 import { ScrambleText } from "@/components/motion/MathiPrimitives";
+import { MobileDeskView } from "@/components/mobile/MobileDeskView";
+import { useIsMobile } from "@/core/hooks/useIsMobile";
 
 dayjs.locale("ko");
 
 export default function TodayDeskPage() {
+  const isMobile = useIsMobile();
+  if (isMobile) return <MobileDeskView />;
+  return <DesktopTodayDeskPage />;
+}
+
+function DesktopTodayDeskPage() {
   const {
     state,
     hydrated,
