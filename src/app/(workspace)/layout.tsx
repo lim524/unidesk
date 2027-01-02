@@ -57,7 +57,7 @@ function WorkspaceShellInner({ children }: { children: React.ReactNode }) {
   // Smartphone Utility Page (/tools, /settings, /admin) with sleek back-to-AI bar
   if (isMobile && isMobileUtilityRoute) {
     return (
-      <div className="flex h-[100dvh] w-full flex-col overflow-hidden bg-white text-black print:block print:h-auto print:overflow-visible">
+      <div className="fixed inset-0 flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none bg-white text-black print:static print:block print:h-auto print:overflow-visible">
         <header className="no-print z-40 flex h-13 shrink-0 items-center justify-between gap-2 border-b border-[#EFEFEF] bg-white/95 px-3 backdrop-blur-md">
           <Link
             href="/desk"

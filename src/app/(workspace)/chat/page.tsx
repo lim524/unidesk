@@ -101,7 +101,7 @@ export default function DedicatedChatPage() {
   const [dragOver, setDragOver] = useState(false);
   const [copiedMsgId, setCopiedMsgId] = useState<string | null>(null);
 
-  const endRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
 
@@ -147,8 +147,10 @@ export default function DedicatedChatPage() {
   }, []);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
-  }, [activeThreadMessages.length, copilotBusy, activeThreadId]);
+    const sc = listRef.current;
+    if (!sc || !hasUserMessages) return;
+    sc.scrollTo({ top: sc.scrollHeight, behavior: "smooth" });
+  }, [activeThreadMessages.length, copilotBusy, activeThreadId, hasUserMessages]);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -612,7 +614,7 @@ export default function DedicatedChatPage() {
         </AnimatePresence>
 
         {/* Scrollable Message Stream */}
-        <div className="flex-1 overflow-y-auto px-5 py-8 sm:px-8">
+        <div ref={listRef} className="flex-1 overflow-y-auto overscroll-contain px-5 py-8 sm:px-8">
           <div className="mx-auto w-full max-w-[780px]">
             {chatLoadingThread ? (
               <div className="flex h-64 items-center justify-center gap-2 font-mono-tabular text-xs text-[#757575]">
@@ -747,7 +749,6 @@ export default function DedicatedChatPage() {
                     <Loader2 size={13} className="animate-spin" /> AI가 워크스페이스 작업을 처리하고 있습니다…
                   </div>
                 )}
-                <div ref={endRef} />
               </div>
             )}
           </div>

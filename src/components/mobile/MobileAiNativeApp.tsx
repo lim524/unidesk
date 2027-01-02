@@ -90,9 +90,10 @@ export function MobileAiNativeApp() {
   const [fileError, setFileError] = useState("");
   const [copiedId, setCopiedId] = useState<string | null>(null);
 
-  const endRef = useRef<HTMLDivElement>(null);
+  const chatScrollRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
+  const [viewportBox, setViewportBox] = useState<{ top: number; height: number } | null>(null);
 
   const today = todayIso();
   const todayDow = dayjs().day() === 0 ? 7 : dayjs().day();
@@ -128,11 +129,49 @@ export function MobileAiNativeApp() {
     };
   }, [state.classes, state.students, state.dailyRecords, state.memos, today, todayDow]);
 
+  // Lock outer document scroll & track mobile visualViewport so switching tabs or focusing inputs never shifts the screen upward
   useEffect(() => {
-    if (mode === "ai") {
-      endRef.current?.scrollIntoView({ behavior: "smooth" });
-    }
-  }, [activeThreadMessages.length, copilotBusy, activeThreadId, mode]);
+    const html = document.documentElement;
+    const body = document.body;
+    const prevHtmlOverflow = html.style.overflow;
+    const prevBodyOverflow = body.style.overflow;
+    html.style.overflow = "hidden";
+    body.style.overflow = "hidden";
+    window.scrollTo(0, 0);
+
+    const vv = window.visualViewport;
+    const syncViewport = () => {
+      if (window.scrollY !== 0) window.scrollTo(0, 0);
+      if (!vv) return;
+      setViewportBox({
+        top: Math.max(0, Math.round(vv.offsetTop)),
+        height: Math.round(vv.height),
+      });
+    };
+    syncViewport();
+    vv?.addEventListener("resize", syncViewport);
+    vv?.addEventListener("scroll", syncViewport);
+    window.addEventListener("scroll", syncViewport);
+
+    return () => {
+      html.style.overflow = prevHtmlOverflow;
+      body.style.overflow = prevBodyOverflow;
+      vv?.removeEventListener("resize", syncViewport);
+      vv?.removeEventListener("scroll", syncViewport);
+      window.removeEventListener("scroll", syncViewport);
+    };
+  }, []);
+
+  // Scroll ONLY the inner chat container (never scrollIntoView, which shifts window/viewport upward on mobile)
+  useEffect(() => {
+    if (mode !== "ai" || !hasUserMessages) return;
+    const sc = chatScrollRef.current;
+    if (!sc) return;
+    const raf = window.requestAnimationFrame(() => {
+      sc.scrollTo({ top: sc.scrollHeight, behavior: "smooth" });
+    });
+    return () => window.cancelAnimationFrame(raf);
+  }, [activeThreadMessages.length, copilotBusy, activeThreadId, mode, hasUserMessages]);
 
   // Auto-grow composer textarea smoothly
   useEffect(() => {
@@ -163,7 +202,7 @@ export function MobileAiNativeApp() {
       const prepared = await prepareCopilotAttachment(file);
       setAttachment(prepared);
       setMode("ai");
-      window.setTimeout(() => textareaRef.current?.focus(), 60);
+      window.setTimeout(() => textareaRef.current?.focus({ preventScroll: true }), 60);
     } catch (err) {
       setFileError(err instanceof Error ? err.message : "파일을 읽지 못했습니다.");
     } finally {
@@ -181,7 +220,7 @@ export function MobileAiNativeApp() {
     window.setTimeout(() => {
       const el = textareaRef.current;
       if (el) {
-        el.focus();
+        el.focus({ preventScroll: true });
         el.setSelectionRange(el.value.length, el.value.length);
       }
     }, 80);
@@ -231,7 +270,14 @@ export function MobileAiNativeApp() {
   ];
 
   return (
-    <div className="relative flex h-[100dvh] w-full flex-col overflow-hidden bg-white text-black">
+    <div
+      style={
+        viewportBox
+          ? { top: viewportBox.top, height: viewportBox.height }
+          : undefined
+      }
+      className="fixed inset-x-0 top-0 flex h-[100dvh] w-full flex-col overflow-hidden overscroll-none bg-white text-black"
+    >
       {/* Hidden universal file/camera input */}
       <input
         ref={fileRef}
@@ -298,7 +344,6 @@ export function MobileAiNativeApp() {
             setMode("ai");
             setInput("");
             setAttachment(null);
-            window.setTimeout(() => textareaRef.current?.focus(), 60);
           }}
           className="inline-flex h-10 w-10 items-center justify-center rounded-full text-black transition-colors active:bg-[#F2F2F3]"
           aria-label="새 대화 시작"
@@ -318,7 +363,10 @@ export function MobileAiNativeApp() {
         ) : (
           <div className="flex h-full flex-col">
             {/* Scrollable ChatGPT/Gemini Message Canvas */}
-            <div className="flex-1 overflow-y-auto px-4 pt-2 pb-4">
+            <div
+              ref={chatScrollRef}
+              className="flex-1 overflow-y-auto overscroll-contain px-4 pt-2 pb-4"
+            >
               {chatLoadingThread ? (
                 <div className="flex h-full items-center justify-center gap-2 font-mono-tabular text-xs text-[#8C8C8C]">
                   <Loader2 size={15} className="animate-spin text-accent" />
@@ -491,8 +539,6 @@ export function MobileAiNativeApp() {
                       </span>
                     </div>
                   )}
-
-                  <div ref={endRef} />
                 </div>
               )}
             </div>

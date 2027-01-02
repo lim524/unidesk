@@ -77,7 +77,7 @@ export function GlobalCopilotSidebar() {
   const [fileError, setFileError] = useState("");
   const [dragOver, setDragOver] = useState(false);
   const [isMobile, setIsMobile] = useState(false);
-  const endRef = useRef<HTMLDivElement>(null);
+  const listRef = useRef<HTMLDivElement>(null);
   const fileRef = useRef<HTMLInputElement>(null);
 
   useEffect(() => {
@@ -89,7 +89,9 @@ export function GlobalCopilotSidebar() {
   }, []);
 
   useEffect(() => {
-    endRef.current?.scrollIntoView({ behavior: "smooth" });
+    const sc = listRef.current;
+    if (!sc) return;
+    sc.scrollTo({ top: sc.scrollHeight, behavior: "smooth" });
   }, [activeThreadMessages.length, copilotBusy]);
 
   const pendingApprovals = useMemo(
@@ -250,7 +252,7 @@ export function GlobalCopilotSidebar() {
           </AnimatePresence>
 
           {/* Messages */}
-          <div className="flex-1 space-y-4 overflow-y-auto px-4 py-4">
+          <div ref={listRef} className="flex-1 space-y-4 overflow-y-auto overscroll-contain px-4 py-4">
             {activeThreadMessages.map(msg => (
               <motion.div
                 key={msg.id}
@@ -287,7 +289,6 @@ export function GlobalCopilotSidebar() {
                 <Loader2 size={12} className="animate-spin" /> EXECUTING TOOL CALL…
               </div>
             )}
-            <div ref={endRef} />
           </div>
 
           {/* Inline Typographic Quick Prompts */}
