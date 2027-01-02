@@ -754,20 +754,22 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
 
   const saved = sdk.savedState || {};
   const validStudentIds = new Set(allStudents.map(s => s.id));
-  const initialSelected = Array.isArray(saved.selectedStudentIds)
-    ? saved.selectedStudentIds.filter(id => validStudentIds.has(id))
-    : [];
+  const hasV2Selection = saved.selectionInitVersion === 2;
+  const initialSelected =
+    hasV2Selection && Array.isArray(saved.selectedStudentIds)
+      ? saved.selectedStudentIds.filter(id => validStudentIds.has(id))
+      : [];
 
   const state = {
-    selectedStudentIds: initialSelected.length > 0 ? initialSelected : allStudents.map(s => s.id),
+    selectedStudentIds: initialSelected,
     expandedClassIds: [],
     gridRows: Number(saved.gridRows) || 9,
     gridCols: Number(saved.gridCols) || 6,
     activeSeats: Array.isArray(saved.activeSeats) && saved.activeSeats.length > 0
       ? saved.activeSeats
       : buildDefaultAcademySeats(),
-    assignments: saved.assignments && typeof saved.assignments === "object" ? saved.assignments : {},
-    lockedSeats: saved.lockedSeats && typeof saved.lockedSeats === "object" ? saved.lockedSeats : {},
+    assignments: hasV2Selection && saved.assignments && typeof saved.assignments === "object" ? saved.assignments : {},
+    lockedSeats: hasV2Selection && saved.lockedSeats && typeof saved.lockedSeats === "object" ? saved.lockedSeats : {},
     avoidSameGrade: saved.avoidSameGrade !== false,
     adjMode: saved.adjMode === "lr" ? "lr" : "4way",
     targetGrade: typeof saved.targetGrade === "string" ? saved.targetGrade : "__all__",
@@ -822,6 +824,7 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
 
   function persist() {
     sdk.saveState({
+      selectionInitVersion: 2,
       selectedStudentIds: state.selectedStudentIds,
       gridRows: state.gridRows,
       gridCols: state.gridCols,
@@ -914,6 +917,17 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
 
   function runSmartShuffle(animate) {
     const students = getSelectedStudents();
+    if (students.length === 0) {
+      state.assignments = {};
+      state.lockedSeats = {};
+      swapSeatKey = null;
+      persist();
+      render();
+      if (animate) {
+        showToast("좌측 목록에서 배치할 반 또는 학생을 먼저 선택해 주세요.", true);
+      }
+      return;
+    }
     const studentMap = new Map(students.map(s => [s.id, s]));
     const activeSet = new Set(state.activeSeats);
 
@@ -1480,7 +1494,7 @@ const SEATING_CHART_HTML = `<!DOCTYPE html>
     }
   };
 
-  if (Object.keys(state.assignments).length === 0) {
+  if (state.selectedStudentIds.length > 0 && Object.keys(state.assignments).length === 0) {
     runSmartShuffle(false);
   } else {
     render();

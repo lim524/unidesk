@@ -1017,31 +1017,49 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
     const allExams = fullHistory.flatMap(r => r.exams.map(e => ({ ...e, date: r.date })));
     const todayExam = latestRec?.exams?.[latestRec.exams.length - 1];
     const latestExam = allExams[allExams.length - 1];
-    const latestScore = latestExam?.score ?? 88;
-    const avgExamScore =
-      allExams.length > 0
-        ? Math.round(allExams.reduce((sum, e) => sum + e.score, 0) / allExams.length)
-        : latestScore;
-    const maxExamScore = allExams.length > 0 ? Math.max(...allExams.map(e => e.score)) : latestScore;
+    const hasAnyExams = allExams.length > 0;
+    const latestScore = latestExam?.score ?? null;
+    const avgExamScore = hasAnyExams
+      ? Math.round(allExams.reduce((sum, e) => sum + e.score, 0) / allExams.length)
+      : null;
+    const maxExamScore = hasAnyExams ? Math.max(...allExams.map(e => e.score)) : null;
 
-    const attStatus = latestRec?.attendance || "출석";
-    const hwStatus = latestRec?.homework || "O";
-    const hwLabel = hwStatus === "O" ? "완료 (O)" : hwStatus === "△" ? "일부 완료 (△)" : hwStatus === "X" ? "미완료 (X)" : "미입력";
-    const hwPct = hwStatus === "O" ? 100 : hwStatus === "△" ? 50 : hwStatus === "X" ? 0 : 100;
+    const attStatus = (latestRec?.attendance || "").trim();
+    const hasAttendance = Boolean(attStatus);
+    const hwStatus = (latestRec?.homework || "").trim();
+    const hasHomework = Boolean(hwStatus);
+    const hwLabel =
+      hwStatus === "O"
+        ? "완료 (O)"
+        : hwStatus === "△"
+          ? "일부 완료 (△)"
+          : hwStatus === "X"
+            ? "미완료 (X)"
+            : "";
+    const hwColor =
+      hwStatus === "O" ? "#16A34A" : hwStatus === "△" ? "#D97706" : hwStatus === "X" ? "#DC2626" : "#191F28";
+    const hwPct = hwStatus === "O" ? 100 : hwStatus === "△" ? 50 : hwStatus === "X" ? 0 : 0;
+    const totalWrong = latestRec?.totalWrong ?? 0;
+    const correctedCount = latestRec?.correctedCount ?? 0;
     const wrongDone = Boolean(latestRec?.wrongCompleted);
+    const hasWrong = Boolean(
+      latestRec &&
+        (wrongDone ||
+          totalWrong > 0 ||
+          correctedCount > 0 ||
+          (latestRec.wrongUnits && latestRec.wrongUnits.length > 0))
+    );
     const wrongPct = wrongDone
       ? 100
-      : latestRec && latestRec.totalWrong > 0
-        ? Math.round((latestRec.correctedCount / latestRec.totalWrong) * 100)
-        : 100;
-
-    const competencyItems = [
-      { label: "출석 성실", score: attStatus === "출석" ? 100 : attStatus === "지각" ? 80 : 60 },
-      { label: "과제 수행", score: hwStatus === "O" ? 96 : hwStatus === "△" ? 72 : 50 },
-      { label: "오답 정복", score: Math.max(45, wrongPct) },
-      { label: "평가 성취", score: latestScore },
-      { label: "교재 진도", score: Math.max(55, progressPct) },
-    ];
+      : totalWrong > 0
+        ? Math.round((correctedCount / totalWrong) * 100)
+        : 0;
+    const wrongStatusLabel = wrongDone ? "오답 완료" : `${correctedCount}/${totalWrong} 해결`;
+    const hasProgressData =
+      resolvedBooks.length > 0 &&
+      resolvedBooks.some(b =>
+        Boolean(b.progressScope.trim() || b.nextHomework.trim() || b.completedPage > 0)
+      );
 
     const shouldSyncBlocks =
       template.category === "student_report" &&
@@ -1051,26 +1069,153 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
     const showBlock = (id: Parameters<typeof isBlockShownInReport>[1]) =>
       !shouldSyncBlocks || isBlockShownInReport(normBlocks, id);
     const reportCustomBlocks = shouldSyncBlocks ? getReportVisibleCustomBlocks(normBlocks) : [];
-    const hasExtraAcademyBlocks =
+
+    const competencyItems = [
+      ...(showBlock("attendance") && hasAttendance
+        ? [{ label: "출석 성실", score: attStatus === "출석" ? 100 : attStatus === "지각" ? 80 : 60 }]
+        : []),
+      ...(showBlock("homework") && hasHomework
+        ? [{ label: "과제 수행", score: hwStatus === "O" ? 96 : hwStatus === "△" ? 72 : 50 }]
+        : []),
+      ...(showBlock("wrong_clinic") && hasWrong
+        ? [{ label: "오답 정복", score: Math.max(45, wrongPct) }]
+        : []),
+      ...(showBlock("exam") && latestScore !== null
+        ? [{ label: "평가 성취", score: latestScore }]
+        : []),
+      ...(showBlock("progress") && hasProgressData
+        ? [{ label: "교재 진도", score: Math.max(55, progressPct) }]
+        : []),
+    ];
+
+    const kpiCards: Array<{
+      key: string;
+      label: string;
+      value: string;
+      valueColor?: string;
+      sub: string;
+    }> = [];
+
+    if (showBlock("attendance") && hasAttendance) {
+      kpiCards.push({
+        key: "attendance",
+        label: "오늘 출결 상태",
+        value: attStatus,
+        valueColor:
+          attStatus === "출석"
+            ? "#16A34A"
+            : attStatus === "지각"
+              ? "#D97706"
+              : attStatus === "결석"
+                ? "#DC2626"
+                : "#191F28",
+        sub: attStatus === "출석" ? "정상 등원 및 수업 완료" : "수업 출결 확인 완료",
+      });
+    }
+    if (showBlock("homework") && hasHomework) {
+      kpiCards.push({
+        key: "homework",
+        label: "당일 과제 검사",
+        value: hwLabel,
+        valueColor: hwColor,
+        sub: "당일 제출 과제 확인 완료",
+      });
+    }
+    if (showBlock("exam")) {
+      kpiCards.push({
+        key: "exam",
+        label: "당일 테스트 결과",
+        value: todayExam ? `${todayExam.score}점` : "미응시",
+        sub: todayExam
+          ? `${todayExam.name} (${todayExam.maxScore}점 만점)`
+          : "당일 시험 기록 없음",
+      });
+    }
+    if (showBlock("wrong_clinic") && hasWrong) {
+      kpiCards.push({
+        key: "wrong_clinic",
+        label: "당일 오답 클리닉",
+        value: wrongStatusLabel,
+        valueColor: wrongDone ? "#16A34A" : accent,
+        sub: wrongDone ? "당일 오답 클리닉 완료 확인" : "남은 오답 쌍둥이 클리닉 연계",
+      });
+    }
+
+    const showWrongHw = showBlock("homework") && hasHomework;
+    const showWrongClinic = showBlock("wrong_clinic") && hasWrong;
+    const hasWrongSectionData = showWrongHw || showWrongClinic;
+
+    const academySummaryItems: Array<{ key: string; label: string; value: string; highlight?: boolean }> = [];
+    if (
       shouldSyncBlocks &&
-      (isBlockShownInReport(normBlocks, "attitude") ||
-        isBlockShownInReport(normBlocks, "vocab") ||
-        reportCustomBlocks.length > 0);
+      showBlock("attitude") &&
+      isBlockShownInReport(normBlocks, "attitude") &&
+      latestRec?.attitude?.trim()
+    ) {
+      academySummaryItems.push({
+        key: "attitude",
+        label: "수업 태도 · 집중도",
+        value: latestRec.attitude,
+        highlight: latestRec.attitude === "상",
+      });
+    }
+    if (
+      shouldSyncBlocks &&
+      showBlock("vocab") &&
+      isBlockShownInReport(normBlocks, "vocab") &&
+      latestRec?.vocabStatus?.trim()
+    ) {
+      academySummaryItems.push({
+        key: "vocab",
+        label: "단어 · 암기 테스트",
+        value: latestRec.vocabStatus,
+        highlight: latestRec.vocabStatus === "통과",
+      });
+    }
+    for (const cb of reportCustomBlocks) {
+      const rawVal = latestRec?.customBlockValues?.[cb.id];
+      if (cb.type === "check") {
+        if (rawVal === undefined) continue;
+        academySummaryItems.push({
+          key: cb.id,
+          label: cb.label,
+          value: rawVal ? "✓ 완료" : "미완료",
+          highlight: Boolean(rawVal),
+        });
+      } else if (rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== "") {
+        academySummaryItems.push({
+          key: cb.id,
+          label: cb.label,
+          value: `${rawVal}${cb.unit ? ` ${cb.unit}` : ""}`,
+        });
+      }
+    }
+    const hasExtraAcademyBlocks = academySummaryItems.length > 0;
 
     let sectionsToRender: TemplateSection[] = (dsl.sections || []).filter(s => {
       if (s.visible === false) return false;
-      if (!shouldSyncBlocks) return true;
-      if (s.type === "wrong_clinic" && !showBlock("wrong_clinic")) return false;
-      if (s.type === "progress_tracker" && !showBlock("progress")) return false;
-      if (s.type === "feedback_box" && !showBlock("comment")) return false;
+      if (s.type === "kpi_strip" && kpiCards.length === 0) return false;
+      if (s.type === "wrong_clinic") {
+        if (shouldSyncBlocks && !showBlock("wrong_clinic")) return false;
+        if (!hasWrongSectionData) return false;
+      }
+      if (s.type === "competency_radar" && competencyItems.length < 3) return false;
       if (s.type === "academy_blocks_summary" && !hasExtraAcademyBlocks) return false;
       if (s.type === "data_chart" || s.type === "score_chart") {
-        const src = s.dataQuery?.source || "exams";
-        if (src === "exams" && !showBlock("exam")) return false;
-        if (src === "wrong_rate" && !showBlock("wrong_clinic")) return false;
-        if (src === "homework" && !showBlock("homework")) return false;
-        if (src === "attendance" && !showBlock("attendance")) return false;
-        if (src === "progress" && !showBlock("progress")) return false;
+        const query: DataQuerySpec = s.dataQuery ?? { source: "exams", limit: 5 };
+        if (shouldSyncBlocks) {
+          if (query.source === "exams" && !showBlock("exam")) return false;
+          if (query.source === "wrong_rate" && !showBlock("wrong_clinic")) return false;
+          if (query.source === "homework" && !showBlock("homework")) return false;
+          if (query.source === "attendance" && !showBlock("attendance")) return false;
+          if (query.source === "progress" && !showBlock("progress")) return false;
+        }
+        const series = resolveChartSeries(fullHistory, query, s.chartConfig?.unitSuffix);
+        if (series.length === 0) return false;
+      }
+      if (shouldSyncBlocks) {
+        if (s.type === "progress_tracker" && !showBlock("progress")) return false;
+        if (s.type === "feedback_box" && !showBlock("comment")) return false;
       }
       return true;
     });
@@ -1194,11 +1339,10 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
 
     const ringRadius = 25;
     const ringCirc = 2 * Math.PI * ringRadius;
-    const ringDash = (hwPct / 100) * ringCirc;
 
     // Compact height automatically when minimal blocks are active so reports never look empty
     const effectiveMinHeight =
-      shouldSyncBlocks && sectionsToRender.length <= 4
+      sectionsToRender.length <= 4
         ? Math.min(canvas.minHeightPx, 620)
         : canvas.minHeightPx;
 
@@ -1408,62 +1552,6 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
             }
 
             if (sec.type === "kpi_strip") {
-              const kpiCards: Array<{
-                key: string;
-                label: string;
-                value: string;
-                valueColor?: string;
-                sub: string;
-              }> = [];
-
-              if (showBlock("attendance")) {
-                kpiCards.push({
-                  key: "attendance",
-                  label: "오늘 출결 상태",
-                  value: attStatus || "미입력",
-                  valueColor:
-                    attStatus === "출석"
-                      ? "#16A34A"
-                      : attStatus === "지각"
-                        ? "#D97706"
-                        : attStatus === "결석"
-                          ? "#DC2626"
-                          : "#191F28",
-                  sub: attStatus === "출석" ? "정상 등원 및 수업 완료" : "수업 출결 확인 완료",
-                });
-              }
-              if (showBlock("homework")) {
-                kpiCards.push({
-                  key: "homework",
-                  label: "당일 과제 검사",
-                  value: hwLabel,
-                  sub: "당일 제출 과제 확인 완료",
-                });
-              }
-              if (showBlock("exam")) {
-                kpiCards.push({
-                  key: "exam",
-                  label: "당일 테스트 결과",
-                  value: todayExam ? `${todayExam.score}점` : "미응시",
-                  sub: todayExam
-                    ? `${todayExam.name} (${todayExam.maxScore}점 만점)`
-                    : "당일 시험 기록 없음",
-                });
-              }
-              if (showBlock("wrong_clinic")) {
-                kpiCards.push({
-                  key: "wrong_clinic",
-                  label: "당일 오답 클리닉",
-                  value: wrongDone
-                    ? "오답 완료"
-                    : latestRec?.totalWrong
-                      ? `${latestRec.correctedCount}/${latestRec.totalWrong} 해결`
-                      : "오답 완료",
-                  valueColor: accent,
-                  sub: wrongDone ? "당일 오답 클리닉 완료 확인" : "남은 오답 쌍둥이 클리닉 연계",
-                });
-              }
-
               if (kpiCards.length === 0) return null;
 
               const gridClass =
@@ -1509,12 +1597,22 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
             }
 
             if (sec.type === "wrong_clinic") {
+              if (!hasWrongSectionData) return null;
+              const activeRingPct = showWrongHw ? hwPct : wrongPct;
+              const activeRingDash = (activeRingPct / 100) * ringCirc;
+              const defaultWrongTitle = "오늘 과제 이행과 오답 클리닉 점검";
+              const sectionTitle =
+                !sec.title || sec.title === defaultWrongTitle
+                  ? showWrongHw && showWrongClinic
+                    ? defaultWrongTitle
+                    : showWrongHw
+                      ? "오늘 과제 이행 점검"
+                      : "오늘 오답 클리닉 점검"
+                  : sec.title;
+
               return (
                 <div key={sec.id}>
-                  <SectionHeading
-                    title={sec.title || "오늘 과제 이행과 오답 클리닉 점검"}
-                    right={`${reportDateStr} 기준`}
-                  />
+                  <SectionHeading title={sectionTitle} right={`${reportDateStr} 기준`} />
                   <div
                     className="grid grid-cols-12 items-center gap-4 p-4"
                     style={attachedCardStyle}
@@ -1531,39 +1629,50 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
                             stroke={accent}
                             strokeWidth="6.5"
                             strokeLinecap="round"
-                            strokeDasharray={`${ringDash} ${ringCirc}`}
+                            strokeDasharray={`${activeRingDash} ${ringCirc}`}
                           />
                         </svg>
                         <span className="absolute font-mono-tabular text-[12px] font-extrabold text-[#191F28]">
-                          {hwPct}%
+                          {activeRingPct}%
                         </span>
                       </div>
                       <div>
                         <div className="text-[13px] font-extrabold text-[#191F28]">
-                          당일 과제 상태: {hwLabel}
+                          {showWrongHw
+                            ? `당일 과제 상태: ${hwLabel}`
+                            : `당일 오답 클리닉: ${wrongStatusLabel}`}
                         </div>
                         <p className="mt-0.5 text-[10.5px] text-[#6B7684]">
-                          과제 성실 수행률 {hwPct}% ·{" "}
-                          {wrongDone ? "당일 오답 클리닉 완료 확인" : "오답 정리 진행 중"}
+                          {showWrongHw && showWrongClinic
+                            ? `과제 성실 수행률 ${hwPct}% · ${
+                                wrongDone ? "당일 오답 클리닉 완료 확인" : `오답 ${correctedCount}/${totalWrong} 해결 중`
+                              }`
+                            : showWrongHw
+                              ? `과제 성실 수행률 ${hwPct}%`
+                              : wrongDone
+                                ? "당일 오답 클리닉 완료 확인"
+                                : `오답 정복률 ${wrongPct}% · 남은 오답 클리닉 연계`}
                         </p>
                       </div>
                     </div>
 
                     <div className="col-span-5 space-y-2 text-[11px]">
-                      <div className="flex items-center justify-between rounded-[8px] border border-[#E5E8EB] bg-[#F9FAFB] px-3 py-2">
-                        <span className="font-semibold text-[#4E5968]">당일 숙제 제출</span>
-                        <span className="font-extrabold text-[#16A34A]">{hwLabel}</span>
-                      </div>
-                      <div className="flex items-center justify-between rounded-[8px] border border-[#E5E8EB] bg-[#F9FAFB] px-3 py-2">
-                        <span className="font-semibold text-[#4E5968]">당일 오답 클리닉</span>
-                        <span className="font-extrabold" style={{ color: wrongDone ? "#16A34A" : accent }}>
-                          {wrongDone
-                            ? "✓ 오답 완료"
-                            : latestRec?.totalWrong
-                              ? `${latestRec.correctedCount}/${latestRec.totalWrong} 해결`
-                              : "✓ 오답 완료"}
-                        </span>
-                      </div>
+                      {showWrongHw && (
+                        <div className="flex items-center justify-between rounded-[8px] border border-[#E5E8EB] bg-[#F9FAFB] px-3 py-2">
+                          <span className="font-semibold text-[#4E5968]">당일 숙제 제출</span>
+                          <span className="font-extrabold" style={{ color: hwColor }}>
+                            {hwLabel}
+                          </span>
+                        </div>
+                      )}
+                      {showWrongClinic && (
+                        <div className="flex items-center justify-between rounded-[8px] border border-[#E5E8EB] bg-[#F9FAFB] px-3 py-2">
+                          <span className="font-semibold text-[#4E5968]">당일 오답 클리닉</span>
+                          <span className="font-extrabold" style={{ color: wrongDone ? "#16A34A" : accent }}>
+                            {wrongDone ? "✓ 오답 완료" : `${correctedCount}/${totalWrong} 해결`}
+                          </span>
+                        </div>
+                      )}
                     </div>
                   </div>
                 </div>
@@ -1628,10 +1737,8 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
                 unitSuffix: query.source === "exams" ? "점" : "%",
               };
               const points = resolveChartSeries(fullHistory, query, cfg.unitSuffix);
-              const avgVal =
-                points.length > 0
-                  ? Math.round(points.reduce((sum, p) => sum + p.value, 0) / points.length)
-                  : 0;
+              if (points.length === 0) return null;
+              const avgVal = Math.round(points.reduce((sum, p) => sum + p.value, 0) / points.length);
               const isExamChart = query.source === "exams";
 
               return (
@@ -1667,20 +1774,20 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
                           <div className="flex items-center justify-between rounded-[8px] border border-[#E5E8EB] bg-[#F9FAFB] px-3 py-2">
                             <span className="font-semibold text-[#4E5968]">최근 응시 · 최고</span>
                             <span className="font-extrabold text-[#191F28]">
-                              {allExams.length}회 (최고 {maxExamScore}점)
+                              {allExams.length}회 (최고 {maxExamScore ?? avgVal}점)
                             </span>
                           </div>
                           <div className="flex items-center justify-between rounded-[8px] border border-[#E5E8EB] bg-[#F9FAFB] px-3 py-2">
                             <span className="font-semibold text-[#4E5968]">최근 평균 성취도</span>
                             <span className="font-extrabold" style={{ color: accent }}>
-                              {avgExamScore}점
+                              {avgExamScore ?? avgVal}점
                             </span>
                           </div>
                           <div className="flex items-center justify-between rounded-[8px] border border-[#E5E8EB] bg-[#F9FAFB] px-3 py-2">
                             <span className="font-semibold text-[#4E5968]">
                               최근 응시 ({latestExam?.date?.slice(5).replace("-", "/") || "오늘"})
                             </span>
-                            <span className="font-extrabold text-[#191F28]">{latestScore}점</span>
+                            <span className="font-extrabold text-[#191F28]">{latestScore ?? avgVal}점</span>
                           </div>
                         </div>
                       </div>
@@ -1695,7 +1802,10 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
             if (sec.type === "progress_tracker") {
               return (
                 <div key={sec.id}>
-                  <SectionHeading title={sec.title || "오늘 수업 진도 및 다음 과제"} right="총 1권 진행 중" />
+                  <SectionHeading
+                    title={sec.title || "오늘 수업 진도 및 다음 과제"}
+                    right={`총 ${displayBooks.length}권 진행 중`}
+                  />
                   <div className="overflow-hidden" style={attachedCardStyle}>
                     <table className="w-full border-collapse text-left text-[11px]">
                       <thead>
@@ -1786,52 +1896,21 @@ export const UniversalTemplateRenderer = React.forwardRef<HTMLDivElement, Render
             }
 
             if (sec.type === "academy_blocks_summary") {
-              const items: Array<{ key: string; label: string; value: string; highlight?: boolean }> = [];
-              if (showBlock("attitude") && isBlockShownInReport(normBlocks, "attitude")) {
-                items.push({
-                  key: "attitude",
-                  label: "수업 태도 · 집중도",
-                  value: latestRec?.attitude || "양호",
-                  highlight: latestRec?.attitude === "상",
-                });
-              }
-              if (showBlock("vocab") && isBlockShownInReport(normBlocks, "vocab")) {
-                items.push({
-                  key: "vocab",
-                  label: "단어 · 암기 테스트",
-                  value: latestRec?.vocabStatus || "통과",
-                  highlight: latestRec?.vocabStatus === "통과",
-                });
-              }
-              for (const cb of reportCustomBlocks) {
-                const rawVal = latestRec?.customBlockValues?.[cb.id];
-                const display =
-                  cb.type === "check"
-                    ? rawVal
-                      ? "✓ 완료"
-                      : "미완료"
-                    : rawVal !== undefined && rawVal !== null && String(rawVal).trim() !== ""
-                      ? `${rawVal}${cb.unit ? ` ${cb.unit}` : ""}`
-                      : "기록 없음";
-                items.push({
-                  key: cb.id,
-                  label: cb.label,
-                  value: display,
-                  highlight: cb.type === "check" && Boolean(rawVal),
-                });
-              }
-
-              if (items.length === 0) return null;
+              if (academySummaryItems.length === 0) return null;
 
               return (
                 <div key={sec.id}>
                   <SectionHeading title={sec.title || "추가 학습 체크"} right="학원 맞춤 항목" />
                   <div
                     className={`grid gap-2.5 ${
-                      items.length === 1 ? "grid-cols-1" : items.length === 3 ? "grid-cols-3" : "grid-cols-2"
+                      academySummaryItems.length === 1
+                        ? "grid-cols-1"
+                        : academySummaryItems.length === 3
+                          ? "grid-cols-3"
+                          : "grid-cols-2"
                     }`}
                   >
-                    {items.map(item => (
+                    {academySummaryItems.map(item => (
                       <div
                         key={item.key}
                         className="rounded-[10px] border border-[#E5E8EB] bg-[#F9FAFB] px-3.5 py-2.5"

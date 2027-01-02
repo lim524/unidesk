@@ -399,8 +399,8 @@ function applyActionToState(prev: UnideskState, action: AiActionPayload): Unides
           id: existing?.id ?? `rec-${crypto.randomUUID().slice(0, 8)}`,
           studentId: stu.id,
           date,
-          attendance: action.attendance ?? existing?.attendance ?? "출석",
-          homework: action.homework ?? existing?.homework ?? "O",
+          attendance: action.attendance ?? existing?.attendance ?? "",
+          homework: action.homework ?? existing?.homework ?? "",
           totalWrong,
           correctedCount: Math.min(totalWrong, correctedCount),
           wrongCompleted:
